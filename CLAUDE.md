@@ -12,7 +12,36 @@ EKS EC2 Node Benchmark - 다양한 EC2 인스턴스 타입(5세대~8세대, 54�
 파이프라인), `docs/superpowers/specs/2026-07-09-dashboard-tab-content-design.md`(탭별 콘텐츠
 명세·표준 골격·shared.js 컴포넌트·데이터 스키마) 참고.
 
-## 현재 상태 (2026-11-04)
+## 현재 상태 (2026-12-07)
+
+### 인스턴스 55→56: m9g.xlarge(Graviton5) 추가
+서울 2a/2b/2c 오퍼링, 물리 4코어·3.3GHz·16GiB, $0.24056/hr(`aws pricing get-products`, 2026-12-07 조회). 라이브
+`benchmark-server` NodePool에 `kubectl patch`로 추가(56개), `config/instances-4vcpu.txt`·`karpenter/nodepool-4vcpu.yaml`·
+`common.py` PRICE·`config/hardware-4vcpu.json`(fetch_hardware.py 재실행) 동기화.
+- **백필 완료(2026-12-07, 05:55~08:35, 실패 0)**: c9g와 같은 실행기로 sysbench CPU/메모리·stress-ng·passmark·iperf3(+UDP)·nginx·
+  ES 콜드스타트/Rally·SpringBoot(wrk+콜드스타트 JVM 기본값)·Redis/Valkey(+io4, 2a)·web 5스택(2c)·ClickHouse·Kafka 3종·
+  sbmem2/sbmem(2c, 24→25개) 각 5회. Geekbench만 미측정(업로드 차단). 7개 체인 병렬(체인 내 순차)로 m9g 노드 최대 ~8대.
+- **클라이언트 CPU 요청 7→6**(`web-benchmark-remote.yaml`, `mem{,2}-benchmark-remote.yaml`): 2026-11-16 설치된 CloudWatch 애드온
+  DaemonSet(dcgm-exporter·neuron-monitor는 GPU/Neuron 전용인데도)을 Karpenter가 합산해 7 + 1221m > c6in.2xlarge 7910m →
+  2c 클라이언트 노드를 영구히 안 만듦(`no instance type has enough resources`, 파드 Pending). 클라이언트는 노드 단독 점유·limit 없음이라
+  측정 조건은 같다. kafka max/ramp(6)는 들어감.
+- **빈 노드가 안 지워짐**: `benchmark-server` NodePool 중단 예산이 10%(=1대)인데, 다른 세션의 sb-flex48 노드 2대가 2026-12-04부터
+  삭제 중(drain 대기)으로 예산을 점유 → 측정 끝난 m9g 노드 10대가 2시간 넘게 남음. 빈 것을 확인하고 `kubectl delete nodeclaim`으로 정리했다.
+  백필 후에는 빈 노드가 실제로 사라졌는지 확인할 것.
+- 결과(m9g / m8i 가격 대비 성능): sysbench 2.35 · stress-ng 2.84 · web 2.02 · ES 1.80 · ClickHouse 1.78 · Redis-io4 1.76 ·
+  SpringBoot 1.48 · Redis 1.36 · Valkey 1.31 · iperf3 1.30 · Nginx 1.27 · Valkey-io4 1.26 · Kafka 1.20 · sbmem2 1.15(모두 Graviton 우위),
+  PassMark 0.75(Intel 우위). m9g 신뢰도 경고 0, c9g/m9g 같은 프로세서 이상치 없음.
+- analysis.py: m9g/m8i 짝(`PAIR_SPECS`), m 세대 체인 m6g→m7g→m8g→m9g, 같은 프로세서 C/M `["c9g","m9g"]` 추가.
+  report.js의 Graviton5 문장·짝은 `${pf}9g`로 일반화(r9g는 없어 자동 생략), 종합 판정표 Graviton5 열은 기존
+  패밀리 치환으로 m 행에서 m9g/m8i를 읽는다.
+  SpringBoot·web 탭 본문도 m9g 포함: SpringBoot는 같은 세션 재측정(c9g만)이 없어 m9g/m8i는 본 데이터 짝으로 따로 표기,
+  web은 시나리오·세대 문장을 c/m 루프로.
+- **web 파서 완료 조건**: 정본 전부가 5회 완료된 스택만 보이던 규칙이라 신규 인스턴스를 목록에 넣으면 web 탭이 통째로
+  비었다(coverage 55→0) → 어느 web 스택에도 디렉터리가 없는 인스턴스는 완료 조건에서 제외. 백필이 web 스택 하나라도
+  시작되면 나머지 스택은 m9g가 끝날 때까지 다시 숨는다 — web 백필은 5개 스택을 이어서 끝낼 것.
+- 서울에 c9gd·m9gd·c8gd.xlarge도 오퍼링이 있으나 목록에 없음(추가 여부 미정).
+
+## 이전 상태 (2026-11-04)
 
 ### 인스턴스 54→55: c9g.xlarge(Graviton5) 추가
 서울 2a/2b/2c 오퍼링, 물리 4코어·3.3GHz·8GiB, $0.19568/hr. 라이브 `benchmark-server` NodePool에

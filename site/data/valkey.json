@@ -1,6 +1,6 @@
 {
   "benchmark": "valkey",
-  "coverage": 55,
+  "coverage": 56,
   "headline": {
     "field": "set_rps",
     "direction": "max",
@@ -1937,6 +1937,58 @@
         }
       }
     },
+    "m9g.xlarge": {
+      "set_rps": 218778.22,
+      "get_rps": 225964.66,
+      "set_lat_ms": 0.3088,
+      "get_lat_ms": 0.3078,
+      "set_p99_ms": 0.4166,
+      "get_p99_ms": 0.4214,
+      "set_rps_all": [
+        219237.9,
+        216904.1,
+        219471.4,
+        220089.2,
+        218188.5
+      ],
+      "get_rps_all": [
+        226412.9,
+        224379.1,
+        226149.8,
+        226273.9,
+        226607.6
+      ],
+      "r": {
+        "set_rps": {
+          "value": 219237.9,
+          "cv": 0.51,
+          "n": 5,
+          "min": 216904.1,
+          "max": 220089.2,
+          "runs": [
+            219237.9,
+            216904.1,
+            219471.4,
+            220089.2,
+            218188.5
+          ]
+        },
+        "get_rps": {
+          "value": 226273.9,
+          "cv": 0.36,
+          "n": 5,
+          "min": 224379.1,
+          "max": 226607.6,
+          "runs": [
+            226412.9,
+            224379.1,
+            226149.8,
+            226273.9,
+            226607.6
+          ]
+        }
+      }
+    },
     "r5.xlarge": {
       "set_rps": 88108.74,
       "get_rps": 91738.4,
@@ -3540,6 +3592,23 @@
           "ppd": 0.9708,
           "flags": []
         },
+        "m9g.xlarge": {
+          "value": 219237.9,
+          "cv": 0.51,
+          "n": 5,
+          "min": 216904.1,
+          "max": 220089.2,
+          "runs": [
+            219237.9,
+            216904.1,
+            219471.4,
+            220089.2,
+            218188.5
+          ],
+          "perf": 1.5203,
+          "ppd": 1.2766,
+          "flags": []
+        },
         "r5.xlarge": {
           "value": 87788.0,
           "cv": 0.75,
@@ -3853,6 +3922,7 @@
         }
       },
       "rank_perf": [
+        "m9g.xlarge",
         "c9g.xlarge",
         "c8i-flex.xlarge",
         "r8i-flex.xlarge",
@@ -3913,6 +3983,7 @@
         "c9g.xlarge",
         "c8g.xlarge",
         "c8i-flex.xlarge",
+        "m9g.xlarge",
         "c7g.xlarge",
         "c8i.xlarge",
         "m8g.xlarge",
@@ -4063,6 +4134,16 @@
           "perf": 1.2727,
           "price": 0.923,
           "ppd": 1.3788,
+          "group": "최신(Graviton5 vs Intel 8세대)",
+          "verdict": "Graviton 우위",
+          "perf_verdict": "Graviton 우위"
+        },
+        {
+          "left": "m9g.xlarge",
+          "right": "m8i.xlarge",
+          "perf": 1.2166,
+          "price": 0.9252,
+          "ppd": 1.3149,
           "group": "최신(Graviton5 vs Intel 8세대)",
           "verdict": "Graviton 우위",
           "perf_verdict": "Graviton 우위"
@@ -4281,7 +4362,8 @@
           "chain": [
             "m6g.xlarge",
             "m7g.xlarge",
-            "m8g.xlarge"
+            "m8g.xlarge",
+            "m9g.xlarge"
           ],
           "steps": [
             {
@@ -4297,6 +4379,13 @@
               "perf": 1.3246,
               "price": 1.0995,
               "ppd": 1.2047
+            },
+            {
+              "from": "m8g.xlarge",
+              "to": "m9g.xlarge",
+              "perf": 1.2538,
+              "price": 1.0885,
+              "ppd": 1.1519
             }
           ]
         },
@@ -4427,6 +4516,24 @@
             "perf": 0.9464,
             "price": 1.5828,
             "ppd": 0.5979
+          }
+        ],
+        [
+          {
+            "name": "c9g.xlarge",
+            "left": "c9g.xlarge",
+            "right": "c9g.xlarge",
+            "perf": 1.0,
+            "price": 1.0,
+            "ppd": 1.0
+          },
+          {
+            "name": "m9g.xlarge",
+            "left": "m9g.xlarge",
+            "right": "c9g.xlarge",
+            "perf": 1.0085,
+            "price": 1.2294,
+            "ppd": 0.8203
           }
         ]
       ],
@@ -5113,6 +5220,23 @@
           "ppd": 0.9606,
           "flags": []
         },
+        "m9g.xlarge": {
+          "value": 226273.9,
+          "cv": 0.36,
+          "n": 5,
+          "min": 224379.1,
+          "max": 226607.6,
+          "runs": [
+            226412.9,
+            224379.1,
+            226149.8,
+            226273.9,
+            226607.6
+          ],
+          "perf": 1.5121,
+          "ppd": 1.2697,
+          "flags": []
+        },
         "r5.xlarge": {
           "value": 91745.1,
           "cv": 0.18,
@@ -5423,6 +5547,7 @@
         }
       },
       "rank_perf": [
+        "m9g.xlarge",
         "c9g.xlarge",
         "c8i-flex.xlarge",
         "r8i-flex.xlarge",
@@ -5483,6 +5608,7 @@
         "c9g.xlarge",
         "c8g.xlarge",
         "c8i-flex.xlarge",
+        "m9g.xlarge",
         "c7g.xlarge",
         "c8i.xlarge",
         "m8g.xlarge",
@@ -5633,6 +5759,16 @@
           "perf": 1.2422,
           "price": 0.923,
           "ppd": 1.3458,
+          "group": "최신(Graviton5 vs Intel 8세대)",
+          "verdict": "Graviton 우위",
+          "perf_verdict": "Graviton 우위"
+        },
+        {
+          "left": "m9g.xlarge",
+          "right": "m8i.xlarge",
+          "perf": 1.2229,
+          "price": 0.9252,
+          "ppd": 1.3218,
           "group": "최신(Graviton5 vs Intel 8세대)",
           "verdict": "Graviton 우위",
           "perf_verdict": "Graviton 우위"
@@ -5851,7 +5987,8 @@
           "chain": [
             "m6g.xlarge",
             "m7g.xlarge",
-            "m8g.xlarge"
+            "m8g.xlarge",
+            "m9g.xlarge"
           ],
           "steps": [
             {
@@ -5867,6 +6004,13 @@
               "perf": 1.3394,
               "price": 1.0995,
               "ppd": 1.2181
+            },
+            {
+              "from": "m8g.xlarge",
+              "to": "m9g.xlarge",
+              "perf": 1.2533,
+              "price": 1.0885,
+              "ppd": 1.1514
             }
           ]
         },
@@ -5997,6 +6141,24 @@
             "perf": 0.9373,
             "price": 1.5828,
             "ppd": 0.5921
+          }
+        ],
+        [
+          {
+            "name": "c9g.xlarge",
+            "left": "c9g.xlarge",
+            "right": "c9g.xlarge",
+            "perf": 1.0,
+            "price": 1.0,
+            "ppd": 1.0
+          },
+          {
+            "name": "m9g.xlarge",
+            "left": "m9g.xlarge",
+            "right": "c9g.xlarge",
+            "perf": 1.0198,
+            "price": 1.2294,
+            "ppd": 0.8296
           }
         ]
       ],

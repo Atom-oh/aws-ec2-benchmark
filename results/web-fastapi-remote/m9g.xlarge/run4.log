@@ -1,0 +1,67 @@
+===== Web Benchmark: m9g.xlarge run 4 =====
+Server-Version: python 3.14.10 fastapi 0.162.0 uvicorn 0.54.0 uvloop 0.23.0
+Client-Node: ip-10-2-37-32.ap-northeast-2.compute.internal
+Timestamp: 2026-12-07T06:35:36+00:00
+
+=== Warm-up (json, 15s) ===
+=== wrk Test (endpoint=plaintext, 6 threads, 128 connections, 30s) ===
+Running 30s test @ http://web-fastapi-remote-m9g-xlarge:8080/plaintext
+  6 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     1.44ms  632.49us  21.93ms   85.35%
+    Req/Sec    14.82k     0.96k   26.36k    75.22%
+  Latency Distribution
+     50%    1.25ms
+     75%    1.32ms
+     90%    2.40ms
+     99%    2.77ms
+  2654108 requests in 30.09s, 372.08MB read
+Requests/sec:  88202.61
+Transfer/sec:     12.37MB
+
+=== wrk Test (endpoint=json, 6 threads, 128 connections, 30s) ===
+Running 30s test @ http://web-fastapi-remote-m9g-xlarge:8080/json
+  6 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     1.47ms  711.63us  24.60ms   85.87%
+    Req/Sec    14.64k     0.99k   29.83k    76.78%
+  Latency Distribution
+     50%    1.29ms
+     75%    1.39ms
+     90%    2.34ms
+     99%    2.95ms
+  2621127 requests in 30.06s, 379.95MB read
+Requests/sec:  87187.18
+Transfer/sec:     12.64MB
+
+=== wrk Test (endpoint=compute, 6 threads, 128 connections, 30s) ===
+Running 30s test @ http://web-fastapi-remote-m9g-xlarge:8080/compute
+  6 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency    20.72ms    5.08ms 212.71ms   94.84%
+    Req/Sec     1.02k    78.92     2.68k    89.11%
+  Latency Distribution
+     50%   20.04ms
+     75%   20.20ms
+     90%   20.73ms
+     99%   40.41ms
+  183174 requests in 30.08s, 34.59MB read
+Requests/sec:   6090.49
+Transfer/sec:      1.15MB
+
+=== wrk Test (endpoint=json, 6 threads, 512 connections, 30s) ===
+Running 30s test @ http://web-fastapi-remote-m9g-xlarge:8080/json
+  6 threads and 512 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     6.06ms    1.52ms  57.25ms   95.50%
+    Req/Sec    14.17k     0.98k   45.74k    92.75%
+  Latency Distribution
+     50%    6.07ms
+     75%    6.22ms
+     90%    6.37ms
+     99%   12.47ms
+  2529925 requests in 30.07s, 366.73MB read
+Requests/sec:  84125.98
+Transfer/sec:     12.19MB
+
+Benchmark Complete

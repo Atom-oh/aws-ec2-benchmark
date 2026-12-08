@@ -1,6 +1,6 @@
 {
   "benchmark": "nginx",
-  "coverage": 55,
+  "coverage": 56,
   "headline": {
     "field": "req_sec",
     "direction": "max",
@@ -1261,6 +1261,40 @@
         }
       }
     },
+    "m9g.xlarge": {
+      "req_sec": 285733.684,
+      "latency_ms": 1.408,
+      "r": {
+        "req_sec": {
+          "value": 285840.18,
+          "cv": 0.58,
+          "n": 5,
+          "min": 282895.03,
+          "max": 287818.94,
+          "runs": [
+            285840.18,
+            287818.94,
+            282895.03,
+            286855.16,
+            285259.11
+          ]
+        },
+        "latency_ms": {
+          "value": 1.41,
+          "cv": 0.94,
+          "n": 5,
+          "min": 1.39,
+          "max": 1.43,
+          "runs": [
+            1.41,
+            1.4,
+            1.43,
+            1.39,
+            1.41
+          ]
+        }
+      }
+    },
     "r5.xlarge": {
       "req_sec": 82337.522,
       "latency_ms": 4.978,
@@ -2306,7 +2340,9 @@
           ],
           "perf": 0.4823,
           "ppd": 0.3505,
-          "flags": [],
+          "flags": [
+            "회차 최대/최소 1.19배"
+          ],
           "cost": 0.9022
         },
         "m5zn.xlarge": {
@@ -2557,6 +2593,24 @@
           "flags": [],
           "cost": 0.2961
         },
+        "m9g.xlarge": {
+          "value": 285840.18,
+          "cv": 0.58,
+          "n": 5,
+          "min": 282895.03,
+          "max": 287818.94,
+          "runs": [
+            285840.18,
+            287818.94,
+            282895.03,
+            286855.16,
+            285259.11
+          ],
+          "perf": 1.6108,
+          "ppd": 1.3526,
+          "flags": [],
+          "cost": 0.2338
+        },
         "r5.xlarge": {
           "value": 82518.88,
           "cv": 3.03,
@@ -2803,7 +2857,9 @@
           ],
           "perf": 1.0672,
           "ppd": 0.6758,
-          "flags": [],
+          "flags": [
+            "회차 간 변동계수 6.9%"
+          ],
           "cost": 0.4679
         },
         "r8g.xlarge": {
@@ -2820,7 +2876,9 @@
           ],
           "perf": 1.5393,
           "ppd": 1.0948,
-          "flags": [],
+          "flags": [
+            "회차 최대/최소 1.19배"
+          ],
           "cost": 0.2888
         },
         "r8gd.xlarge": {
@@ -2880,6 +2938,7 @@
         "r8gd.xlarge",
         "c8gn.xlarge",
         "c9g.xlarge",
+        "m9g.xlarge",
         "r8g.xlarge",
         "m8g.xlarge",
         "c8g.xlarge",
@@ -2939,6 +2998,7 @@
         "c8i-flex.xlarge",
         "m8g.xlarge",
         "c7g.xlarge",
+        "m9g.xlarge",
         "c8i.xlarge",
         "c8gn.xlarge",
         "c7i-flex.xlarge",
@@ -3087,6 +3147,16 @@
           "perf": 1.1668,
           "price": 0.923,
           "ppd": 1.2642,
+          "group": "최신(Graviton5 vs Intel 8세대)",
+          "verdict": "Graviton 우위",
+          "perf_verdict": "Graviton 우위"
+        },
+        {
+          "left": "m9g.xlarge",
+          "right": "m8i.xlarge",
+          "perf": 1.1719,
+          "price": 0.9252,
+          "ppd": 1.2666,
           "group": "최신(Graviton5 vs Intel 8세대)",
           "verdict": "Graviton 우위",
           "perf_verdict": "Graviton 우위"
@@ -3305,7 +3375,8 @@
           "chain": [
             "m6g.xlarge",
             "m7g.xlarge",
-            "m8g.xlarge"
+            "m8g.xlarge",
+            "m9g.xlarge"
           ],
           "steps": [
             {
@@ -3321,6 +3392,13 @@
               "perf": 1.3013,
               "price": 1.0995,
               "ppd": 1.1836
+            },
+            {
+              "from": "m8g.xlarge",
+              "to": "m9g.xlarge",
+              "perf": 1.0761,
+              "price": 1.0885,
+              "ppd": 0.9886
             }
           ]
         },
@@ -3452,12 +3530,30 @@
             "price": 1.5828,
             "ppd": 0.6514
           }
+        ],
+        [
+          {
+            "name": "c9g.xlarge",
+            "left": "c9g.xlarge",
+            "right": "c9g.xlarge",
+            "perf": 1.0,
+            "price": 1.0,
+            "ppd": 1.0
+          },
+          {
+            "name": "m9g.xlarge",
+            "left": "m9g.xlarge",
+            "right": "c9g.xlarge",
+            "perf": 0.9893,
+            "price": 1.2294,
+            "ppd": 0.8047
+          }
         ]
       ],
       "peer_outliers": [],
       "thresholds": {
-        "cv": 6.98,
-        "spread": 1.194,
+        "cv": 6.73,
+        "spread": 1.184,
         "peer": 0.15
       },
       "memory_sensitive": false,
@@ -3468,7 +3564,10 @@
         "c5d.xlarge",
         "c6i.xlarge",
         "c7i.xlarge",
-        "c8i-flex.xlarge"
+        "c8i-flex.xlarge",
+        "m5d.xlarge",
+        "r7i.xlarge",
+        "r8g.xlarge"
       ]
     },
     "latency_ms": {
@@ -4127,6 +4226,23 @@
           "ppd": 1.0795,
           "flags": []
         },
+        "m9g.xlarge": {
+          "value": 1.41,
+          "cv": 0.94,
+          "n": 5,
+          "min": 1.39,
+          "max": 1.43,
+          "runs": [
+            1.41,
+            1.4,
+            1.43,
+            1.39,
+            1.41
+          ],
+          "perf": 1.5816,
+          "ppd": 1.328,
+          "flags": []
+        },
         "r5.xlarge": {
           "value": 4.99,
           "cv": 4.29,
@@ -4193,7 +4309,9 @@
           ],
           "perf": 0.4837,
           "ppd": 0.2745,
-          "flags": []
+          "flags": [
+            "회차 최대/최소 1.18배"
+          ]
         },
         "r5d.xlarge": {
           "value": 4.76,
@@ -4434,6 +4552,7 @@
       "rank_perf": [
         "r8gd.xlarge",
         "c8gn.xlarge",
+        "m9g.xlarge",
         "c9g.xlarge",
         "r8g.xlarge",
         "m8g.xlarge",
@@ -4495,6 +4614,7 @@
         "m8g.xlarge",
         "c8i.xlarge",
         "c7g.xlarge",
+        "m9g.xlarge",
         "c8gn.xlarge",
         "c7i-flex.xlarge",
         "m7g.xlarge",
@@ -4642,6 +4762,16 @@
           "perf": 1.1162,
           "price": 0.923,
           "ppd": 1.2093,
+          "group": "최신(Graviton5 vs Intel 8세대)",
+          "verdict": "Graviton 우위",
+          "perf_verdict": "Graviton 우위"
+        },
+        {
+          "left": "m9g.xlarge",
+          "right": "m8i.xlarge",
+          "perf": 1.1383,
+          "price": 0.9252,
+          "ppd": 1.2303,
           "group": "최신(Graviton5 vs Intel 8세대)",
           "verdict": "Graviton 우위",
           "perf_verdict": "Graviton 우위"
@@ -4860,7 +4990,8 @@
           "chain": [
             "m6g.xlarge",
             "m7g.xlarge",
-            "m8g.xlarge"
+            "m8g.xlarge",
+            "m9g.xlarge"
           ],
           "steps": [
             {
@@ -4876,6 +5007,13 @@
               "perf": 1.309,
               "price": 1.0995,
               "ppd": 1.1905
+            },
+            {
+              "from": "m8g.xlarge",
+              "to": "m9g.xlarge",
+              "perf": 1.0674,
+              "price": 1.0885,
+              "ppd": 0.9806
             }
           ]
         },
@@ -5007,12 +5145,30 @@
             "price": 1.5828,
             "ppd": 0.649
           }
+        ],
+        [
+          {
+            "name": "c9g.xlarge",
+            "left": "c9g.xlarge",
+            "right": "c9g.xlarge",
+            "perf": 1.0,
+            "price": 1.0,
+            "ppd": 1.0
+          },
+          {
+            "name": "m9g.xlarge",
+            "left": "m9g.xlarge",
+            "right": "c9g.xlarge",
+            "perf": 1.0071,
+            "price": 1.2294,
+            "ppd": 0.8192
+          }
         ]
       ],
       "peer_outliers": [],
       "thresholds": {
-        "cv": 6.74,
-        "spread": 1.182,
+        "cv": 6.71,
+        "spread": 1.178,
         "peer": 0.15
       },
       "memory_sensitive": false,
@@ -5025,6 +5181,7 @@
         "c8i-flex.xlarge",
         "m5d.xlarge",
         "m7i-flex.xlarge",
+        "r5b.xlarge",
         "r7i.xlarge"
       ]
     }

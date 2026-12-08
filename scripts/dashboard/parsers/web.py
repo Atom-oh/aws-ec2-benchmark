@@ -22,7 +22,8 @@ RUNS = 5
 def complete_stacks():
     """모든 정본 인스턴스가 RUNS회 완료(`Benchmark Complete`)된 스택만 반환 — 측정 중인 스택이 일부
     인스턴스만으로 종합 지수·판정에 섞이지 않게 한다. 측정이 끝나면 재빌드만으로 자동 포함된다."""
-    names = canonical_instances()
+    # 어느 스택에서도 측정된 적 없는 신규 인스턴스(정본 목록 추가 후 백필 전, 예: m9g 2026-12)는 완료 조건에서 뺀다
+    names = [n for n in canonical_instances() if any((RESULTS_DIR / f"web-{st}-remote" / n).is_dir() for st in ALL_STACKS)]
     done = []
     for st in ALL_STACKS:
         base = RESULTS_DIR / f"web-{st}-remote"

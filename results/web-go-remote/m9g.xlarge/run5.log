@@ -1,0 +1,67 @@
+===== Web Benchmark: m9g.xlarge run 5 =====
+Server-Version: go go1.27.3 net/http GOMAXPROCS 4
+Client-Node: ip-10-2-37-32.ap-northeast-2.compute.internal
+Timestamp: 2026-12-07T07:16:45+00:00
+
+=== Warm-up (json, 15s) ===
+=== wrk Test (endpoint=plaintext, 6 threads, 128 connections, 30s) ===
+Running 30s test @ http://web-go-remote-m9g-xlarge:8080/plaintext
+  6 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency   485.08us  365.31us   8.85ms   87.81%
+    Req/Sec    45.70k     2.76k   85.29k    77.46%
+  Latency Distribution
+     50%  384.00us
+     75%  594.00us
+     90%    0.89ms
+     99%    1.88ms
+  8190554 requests in 30.10s, 0.88GB read
+Requests/sec: 272121.21
+Transfer/sec:     29.84MB
+
+=== wrk Test (endpoint=json, 6 threads, 128 connections, 30s) ===
+Running 30s test @ http://web-go-remote-m9g-xlarge:8080/json
+  6 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency   537.59us  418.64us  11.23ms   87.76%
+    Req/Sec    41.80k     2.47k   54.25k    74.56%
+  Latency Distribution
+     50%  421.00us
+     75%  676.00us
+     90%    1.00ms
+     99%    2.08ms
+  7487386 requests in 30.07s, 0.95GB read
+Requests/sec: 249005.49
+Transfer/sec:     32.30MB
+
+=== wrk Test (endpoint=compute, 6 threads, 128 connections, 30s) ===
+Running 30s test @ http://web-go-remote-m9g-xlarge:8080/compute
+  6 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     9.45ms   10.33ms 129.57ms   86.47%
+    Req/Sec     3.00k   250.33     6.02k    73.50%
+  Latency Distribution
+     50%    5.76ms
+     75%   13.27ms
+     90%   22.88ms
+     99%   47.32ms
+  537963 requests in 30.08s, 85.16MB read
+Requests/sec:  17884.80
+Transfer/sec:      2.83MB
+
+=== wrk Test (endpoint=json, 6 threads, 512 connections, 30s) ===
+Running 30s test @ http://web-go-remote-m9g-xlarge:8080/json
+  6 threads and 512 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     1.93ms    1.24ms  27.09ms   80.92%
+    Req/Sec    45.89k     1.66k   61.83k    74.22%
+  Latency Distribution
+     50%    1.75ms
+     75%    2.39ms
+     90%    3.17ms
+     99%    6.76ms
+  8180884 requests in 30.10s, 1.04GB read
+Requests/sec: 271796.71
+Transfer/sec:     35.25MB
+
+Benchmark Complete
