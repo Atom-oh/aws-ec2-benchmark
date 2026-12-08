@@ -8,7 +8,7 @@ import {
 } from '../report.js';
 
 const SPEC_NAMES = ['c5.xlarge', 'c5a.xlarge', 'c6g.xlarge', 'c6i.xlarge', 'c7g.xlarge', 'c7i.xlarge', 'c7i-flex.xlarge',
-  'c8g.xlarge', 'c8i.xlarge', 'c8i-flex.xlarge', 'c9g.xlarge', 'm8g.xlarge', 'm8i.xlarge', 'r8g.xlarge', 'r8i.xlarge'];
+  'c8g.xlarge', 'c8i.xlarge', 'c8i-flex.xlarge', 'c9g.xlarge', 'm8g.xlarge', 'm8i.xlarge', 'm9g.xlarge', 'r8g.xlarge', 'r8i.xlarge'];
 
 const p = (html) => `<p>${html}</p>`;
 const findPair = (A, left, right) => A.pairs.find((q) => q.left === left && q.right === right)
@@ -40,6 +40,9 @@ export async function render(root, { rows, envelope }) {
   const rm8 = RM.pairs.find((q) => q.left === 'c8g.xlarge' && q.right === 'c8i.xlarge') || g8;
   const rm9 = RM.pairs.find((q) => q.left === 'c9g.xlarge' && q.right === 'c8i.xlarge') || g9;
   const rmUp = RM.pairs.find((q) => q.left === 'c9g.xlarge' && q.right === 'c8g.xlarge');
+  // m9g(2026-12)는 같은 세션 재측정이 없어 본 데이터 짝(m8i는 4월 값)만 있다
+  const gm9 = findPair(AT, 'm9g.xlarge', 'm8i.xlarge');
+  const coldG5 = AC.rank_perf.slice(0, 2).every((n) => /9g\./.test(n));
   const rmN = (n) => (RM.stats[n] ? `${RM.hosts[n]}개 호스트 × ${RM.stats[n].n}회` : '');
 
   // ---------- 핵심 결과 ----------
@@ -49,18 +52,20 @@ export async function render(root, { rows, envelope }) {
     p(`<strong>8세대에서는 Intel(c8i)이 앞섭니다.</strong> 같은 세션에서 호스트를 바꿔 가며 다시 잰 값(${rmN('c8g.xlarge')})으로 c8g.xlarge의 처리량은 c8i.xlarge의 ${x(rm8.perf)}, `
       + `가격 대비 성능은 ${x(rm8.ppd)}(${rm8.verdict})입니다. 처리량은 c8i가 높고, 시간당 가격이 ${x(rm8.price)}인 c8g의 가격 이점으로도 따라잡지 못합니다. `
       + `JVM 기본값(Tiered 켜짐)에서는 ${x(envelope.sustained_default.pairs[0].ppd)}로 Intel 우위가 더 뚜렷합니다(§10). 4월 본 데이터만 1.0배를 넘었는데(${x(g8.ppd)}), 재측정에서 재현되지 않았습니다(§2).`),
-    p(`<strong>Graviton5(c9g)는 다릅니다.</strong> 같은 세션에서 c9g의 처리량은 c8i의 ${x(rm9.perf)}, 가격 대비 성능 <strong>${x(rm9.ppd)} (${rm9.verdict})</strong>로 측정한 모든 인스턴스 중 가장 높습니다${rmUp ? `(c8g 대비 처리량 ${x(rmUp.perf)})` : ''}. 7세대에서는 c7g가 c7i의 ${x(g7.ppd)}(${g7.verdict})였습니다. 판정과 권고는 §11에 정리했습니다.`),
+    p(`<strong>Graviton5(c9g)는 다릅니다.</strong> 같은 세션에서 c9g의 처리량은 c8i의 ${x(rm9.perf)}, 가격 대비 성능 <strong>${x(rm9.ppd)} (${rm9.verdict})</strong>로 측정한 모든 인스턴스 중 가장 높습니다${rmUp ? `(c8g 대비 처리량 ${x(rmUp.perf)})` : ''}. 7세대에서는 c7g가 c7i의 ${x(g7.ppd)}(${g7.verdict})였습니다. 판정과 권고는 §11에 정리했습니다.`)
+    + (gm9 ? p(`M 패밀리 <strong>m9g</strong>(2026-12 측정)도 m8i 대비 처리량 ${x(gm9.perf)}, 가격 대비 성능 <strong>${x(gm9.ppd)} (${gm9.verdict})</strong>입니다. m9g는 같은 세션 재측정이 없어 다른 세션의 m8i 값과 비교한 것입니다(c9g는 이 방식의 값 ${x(g9.ppd)}가 같은 세션 재측정 값(${x(rm9.ppd)})과 비슷했습니다).`) : ''),
   ].join(''));
   handles.push(keyFindings(slot('key-findings'), [
     { item: '최대 처리량 1위', result: topPerf, note: `${AT.baseline} 대비 ${x(T[topPerf].perf)}${c7iflex ? ` (c7i-flex ${x(T['c7i-flex.xlarge'].perf)}는 같은 프로세서와 어긋나는 이상치라 제외, §2)` : ''}` },
     { item: '가격 대비 성능 1위', result: topPpd, note: `${AT.baseline} 대비 ${x(T[topPpd].ppd)}` },
     { item: 'Graviton4 vs Intel 8세대 (같은 세션 재측정)', result: `c8g / c8i 가격 대비 성능 ${x(rm8.ppd)}`, note: `처리량 ${x(rm8.perf)}(c8i가 빠름), 가격 ${x(rm8.price)} — ${rm8.verdict}. 4월 단일 세션 값 ${x(g8.ppd)}는 재현 안 됨` },
     { item: 'Graviton5 vs Intel 8세대 (같은 세션 재측정)', result: `c9g / c8i 가격 대비 성능 ${x(rm9.ppd)}`, note: `처리량 ${x(rm9.perf)} — ${rm9.verdict}` },
+    gm9 && { item: 'Graviton5 vs Intel 8세대 (M)', result: `m9g / m8i 가격 대비 성능 ${x(gm9.ppd)}`, note: `처리량 ${x(gm9.perf)} — ${gm9.verdict}. 2026-12 측정, 같은 세션 재측정 없음` },
     { item: 'JVM 기본값일 때', result: `c8g / c8i 가격 대비 성능 ${x(envelope.sustained_default.pairs[0].ppd)}`, note: `처리량 ${x(envelope.sustained_default.pairs[0].perf)} — ${envelope.sustained_default.pairs[0].verdict} (§10)` },
     { item: 'Graviton3 → Graviton4', result: pct(up_g.perf - 1), note: 'c7g → c8g 최대 처리량' },
     { item: 'Sapphire Rapids → Granite Rapids', result: pct(up_i.perf - 1), note: 'c7i → c8i 최대 처리량 (c7i는 호스트 편차 있음, §2)' },
     { item: '콜드 스타트 최단', result: coldTop, note: `PetClinic 기동 ${fmt(AC.table[coldTop].value, 2)}초, JVM 기본값${AC.flagged.includes(coldTop) ? ' — 회차 변동이 커서 순위는 잠정적' : ''}` },
-  ]));
+  ].filter(Boolean)));
 
   // ---------- 1. 방법 ----------
   handles.push(specTable(slot('specs'), rows, SPEC_NAMES));
@@ -190,6 +195,7 @@ export async function render(root, { rows, envelope }) {
   const scen = [
     { name: '최대 처리량, 8세대 C — 11월 같은 세션 재측정', ...rm8 },
     { name: '최대 처리량, Graviton5 vs Intel 8세대 — 11월 재측정', ...rm9 },
+    gm9 && { name: '최대 처리량, Graviton5 vs Intel 8세대 M — 12월 측정', ...gm9 },
     { name: '최대 처리량, 8세대 C — 4월 본 데이터(재현 안 됨)', ...g8 },
     { name: '지속 부하, 8세대 C (JVM 기본값)', ...sd8 },
     { name: '최대 처리량, 8세대 M', ...findPair(AT, 'm8g.xlarge', 'm8i.xlarge') },
@@ -197,17 +203,18 @@ export async function render(root, { rows, envelope }) {
     { name: '최대 처리량, 7세대 C', ...g7 },
     { name: '최대 처리량, 6세대 C', ...findPair(AT, 'c6g.xlarge', 'c6i.xlarge') },
     { name: '기동 속도, 8세대 C (가격 무관)', ...cg8, ppd: cg8.perf, verdict: cg8.perf_verdict, price: null },
-  ];
+  ].filter(Boolean);
   fill('verdict-lead', p(`이번 측정의 목적은 Spring Boot 워크로드에서 어떤 인스턴스의 가격 대비 성능이 좋은지 판단하는 것입니다. xlarge·서울 On-Demand 기준으로 `
     + `8세대 Graviton4(c8g)는 Intel(c8i)보다 처리량이 낮고 가격 대비 성능도 같은 세션 재측정 ${x(rm8.ppd)}, JVM 기본값 ${x(sd8.ppd)}로 Intel과 비슷하거나 뒤집니다. 7세대 이하도 Intel 우위입니다. `
-    + `반면 Graviton5(c9g)는 처리량과 가격 대비 성능 모두 1위(c8i 대비 ${x(rm9.ppd)})입니다. 즉 Spring Boot에서는 <strong>8세대 기준 Intel, 최신 세대 기준 Graviton5</strong>가 현재 데이터와 맞는 결론입니다.`));
+    + `반면 Graviton5(c9g)는 처리량과 가격 대비 성능 모두 1위(c8i 대비 ${x(rm9.ppd)})${gm9 ? `이고, m9g도 m8i 대비 ${x(gm9.ppd)}(${gm9.verdict})` : ''}입니다. 즉 Spring Boot에서는 <strong>8세대 기준 Intel, 최신 세대 기준 Graviton5</strong>가 현재 데이터와 맞는 결론입니다.`));
   handles.push(ratioBars(slot('verdict-chart'), scen.map((s) => ({ label: s.name, value: s.ppd })), { band: AT.band }));
   const vt = slot('verdict-table');
   vt.innerHTML = `<div class="table-scroll"><table class="report-table"><thead><tr><th>시나리오</th><th>비교</th><th>성능</th><th>가격</th><th>가격 대비 성능</th><th>판정</th></tr></thead><tbody>${scen.map((s) => `<tr><td>${s.name}</td><td>${short(s.left)} / ${short(s.right)}</td><td>${x(s.perf)}</td><td>${s.price == null ? '—' : x(s.price)}</td><td><strong>${x(s.ppd)}</strong></td><td><span class="verdict ${s.verdict === '비슷' ? 'verdict-even' : s.verdict.startsWith('Graviton') ? 'verdict-left' : 'verdict-right'}">${s.verdict}</span></td></tr>`).join('')}</tbody></table></div>`;
   fill('band-note', bandNote(AT));
   const fam8 = AT.families.find((f) => f[0].name === 'c8g.xlarge');
   const recs = [
-    `서울 리전에서 Graviton5를 쓸 수 있다면 <strong>c9g</strong>를 기본으로 권고합니다. 같은 세션 기준 c8i 대비 처리량 ${x(rm9.perf)}, 가격 대비 성능 ${x(rm9.ppd)}이고 PetClinic 기동도 가장 빠릅니다.`,
+    `서울 리전에서 Graviton5를 쓸 수 있다면 <strong>c9g</strong>를 기본으로 권고합니다. 같은 세션 기준 c8i 대비 처리량 ${x(rm9.perf)}, 가격 대비 성능 ${x(rm9.ppd)}입니다.${coldG5 ? ' PetClinic 기동도 Graviton5 두 종(c9g·m9g)이 가장 빠릅니다.' : ''}`,
+    gm9 && `메모리가 C(8GiB)보다 더 필요하면 <strong>m9g</strong>를 권고합니다. m8i 대비 처리량 ${x(gm9.perf)}, 가격 대비 성능 ${x(gm9.ppd)}입니다(2026-12 단일 세션 측정).`,
     `8세대 안에서 고른다면 <strong>c8i</strong>(또는 같은 처리량에 약 5% 저렴한 c8i-flex)를 권고합니다. c8g / c8i 가격 대비 성능은 같은 세션 재측정 ${x(rm8.ppd)}, JVM 기본값 ${x(sd8.ppd)}이고 처리량은 c8i가 높습니다.`,
     'C2 전용 플래그(<code>-XX:-TieredCompilation</code>)는 Graviton의 처리량을 조금 올리지만(§10) 8세대 판정을 뒤집을 만큼은 아니고, 기동 시간을 늘립니다. 플래그를 바꾸기 전에 실제 서비스로 처리량과 기동 시간을 함께 측정하십시오.',
     `Graviton2/3(c6g, c7g)에서 운영 중이라면 교체 효과가 큽니다. c7g → c8g만으로 가격 대비 성능이 ${pct(up_g.ppd - 1)} 좋아집니다.`,

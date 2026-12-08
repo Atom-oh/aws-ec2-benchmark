@@ -1,6 +1,6 @@
 {
   "benchmark": "stress-ng",
-  "coverage": 55,
+  "coverage": 56,
   "headline": {
     "field": "r.geomean.value",
     "direction": "max",
@@ -1410,6 +1410,32 @@
         }
       }
     },
+    "m9g.xlarge": {
+      "matrix": 28860,
+      "float": 63499,
+      "int": 618269,
+      "memcpy": 2079,
+      "cache": 24,
+      "ctx_switch": 2591710,
+      "branch": 740792,
+      "total": null,
+      "r": {
+        "geomean": {
+          "value": 37727.7378,
+          "cv": 0.84,
+          "n": 5,
+          "min": 37169.2154,
+          "max": 38072.9284,
+          "runs": [
+            37169.2154,
+            37727.7378,
+            38072.9284,
+            37908.7537,
+            37503.4965
+          ]
+        }
+      }
+    },
     "r8gd.xlarge": {
       "matrix": 21994,
       "float": 53808,
@@ -2394,6 +2420,23 @@
           "ppd": 0.7628,
           "flags": []
         },
+        "m9g.xlarge": {
+          "value": 37727.7378,
+          "cv": 0.84,
+          "n": 5,
+          "min": 37169.2154,
+          "max": 38072.9284,
+          "runs": [
+            37169.2154,
+            37727.7378,
+            38072.9284,
+            37908.7537,
+            37503.4965
+          ],
+          "perf": 2.5005,
+          "ppd": 2.0997,
+          "flags": []
+        },
         "r8gd.xlarge": {
           "value": 32317.7705,
           "cv": 1.16,
@@ -2414,6 +2457,7 @@
       },
       "rank_perf": [
         "c9g.xlarge",
+        "m9g.xlarge",
         "r8gd.xlarge",
         "m8g.xlarge",
         "c8gn.xlarge",
@@ -2473,6 +2517,7 @@
         "c9g.xlarge",
         "c8g.xlarge",
         "c7g.xlarge",
+        "m9g.xlarge",
         "m8g.xlarge",
         "m7g.xlarge",
         "c6g.xlarge",
@@ -2623,6 +2668,16 @@
           "perf": 2.6477,
           "price": 0.923,
           "ppd": 2.8685,
+          "group": "최신(Graviton5 vs Intel 8세대)",
+          "verdict": "Graviton 우위",
+          "perf_verdict": "Graviton 우위"
+        },
+        {
+          "left": "m9g.xlarge",
+          "right": "m8i.xlarge",
+          "perf": 2.6275,
+          "price": 0.9252,
+          "ppd": 2.8398,
           "group": "최신(Graviton5 vs Intel 8세대)",
           "verdict": "Graviton 우위",
           "perf_verdict": "Graviton 우위"
@@ -2841,7 +2896,8 @@
           "chain": [
             "m6g.xlarge",
             "m7g.xlarge",
-            "m8g.xlarge"
+            "m8g.xlarge",
+            "m9g.xlarge"
           ],
           "steps": [
             {
@@ -2857,6 +2913,13 @@
               "perf": 1.1667,
               "price": 1.0995,
               "ppd": 1.0611
+            },
+            {
+              "from": "m8g.xlarge",
+              "to": "m9g.xlarge",
+              "perf": 1.1725,
+              "price": 1.0885,
+              "ppd": 1.0772
             }
           ]
         },
@@ -2987,6 +3050,24 @@
             "perf": 1.0204,
             "price": 1.5828,
             "ppd": 0.6447
+          }
+        ],
+        [
+          {
+            "name": "c9g.xlarge",
+            "left": "c9g.xlarge",
+            "right": "c9g.xlarge",
+            "perf": 1.0,
+            "price": 1.0,
+            "ppd": 1.0
+          },
+          {
+            "name": "m9g.xlarge",
+            "left": "m9g.xlarge",
+            "right": "c9g.xlarge",
+            "perf": 0.9923,
+            "price": 1.2294,
+            "ppd": 0.8072
           }
         ]
       ],
