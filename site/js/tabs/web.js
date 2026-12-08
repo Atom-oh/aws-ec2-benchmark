@@ -28,7 +28,7 @@ export async function render(root, { rows, envelope, sub }) {
     scenarios: [
       scenario(envelope.analysis[`${st}_compute`], `${label[st]} /compute (CPU 위주), 8세대 C`, 'c8g.xlarge', 'c8i.xlarge'),
       scenario(envelope.analysis[`${st}_plaintext`], `${label[st]} /plaintext, 8세대 C`, 'c8g.xlarge', 'c8i.xlarge'),
-      scenario(envelope.analysis[`${st}_compute`], `${label[st]} /compute, Graviton5 vs Intel 8세대`, 'c9g.xlarge', 'c8i.xlarge'),
+      ...['c', 'm'].map((f) => scenario(envelope.analysis[`${st}_compute`], `${label[st]} /compute, Graviton5 vs Intel 8세대 ${f.toUpperCase()}`, `${f}9g.xlarge`, `${f}8i.xlarge`)),
     ],
     leadHtml: endpointGap(envelope, st, label[st]),
   }));
@@ -70,11 +70,12 @@ function endpointGap(env, st, name) {
     parts.push(`${name}에서 c8g / c8i 성능은 <code>/json</code> ${x(j8.perf)}, <code>/compute</code> ${x(c8.perf)}입니다`
       + `${Math.abs(j8.perf - c8.perf) >= 0.1 ? ' — 엔드포인트 성격에 따라 우열이 달라지므로 자신의 요청 구성에 가까운 쪽을 보십시오' : ''}.`);
   }
-  if (tj?.['c9g.xlarge'] && tj?.['c8g.xlarge'] && tc?.['c9g.xlarge'] && tc?.['c8g.xlarge']) {
-    const rj = tj['c9g.xlarge'].value / tj['c8g.xlarge'].value;
-    const rc = tc['c9g.xlarge'].value / tc['c8g.xlarge'].value;
-    parts.push(`Graviton5(c9g)는 Graviton4(c8g) 대비 /json ${x(rj)}, /compute ${x(rc)}입니다`
-      + `${rj - rc >= 0.15 ? '. 가벼운 엔드포인트는 네트워크 경로 차이(c9g 최대 15 Gbps, c8g 12.5 Gbps)가 크게 섞인 값입니다' : ''}.`);
+  // c9g/c8g·m9g/m8g 모두 최대 15 / 12.5 Gbps
+  const g5 = ['c', 'm'].filter((f) => tj?.[`${f}9g.xlarge`] && tj?.[`${f}8g.xlarge`] && tc?.[`${f}9g.xlarge`] && tc?.[`${f}8g.xlarge`])
+    .map((f) => ({ f, rj: tj[`${f}9g.xlarge`].value / tj[`${f}8g.xlarge`].value, rc: tc[`${f}9g.xlarge`].value / tc[`${f}8g.xlarge`].value }));
+  if (g5.length) {
+    parts.push(`Graviton5는 Graviton4 대비 ${g5.map((g) => `${g.f}9g / ${g.f}8g /json ${x(g.rj)}, /compute ${x(g.rc)}`).join(', ')}입니다`
+      + `${g5.some((g) => g.rj - g.rc >= 0.15) ? '. 가벼운 엔드포인트는 네트워크 경로 차이(Graviton5 최대 15 Gbps, Graviton4 12.5 Gbps)가 크게 섞인 값입니다' : ''}.`);
   }
   return parts.length ? `<p>${parts.join(' ')}</p>` : '';
 }

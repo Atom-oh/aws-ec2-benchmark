@@ -28,7 +28,7 @@ PRICE = {
     "m5d.xlarge": 0.278, "m5zn.xlarge": 0.406, "m6g.xlarge": 0.188, "m6gd.xlarge": 0.222,
     "m6i.xlarge": 0.236, "m6id.xlarge": 0.292, "m6idn.xlarge": 0.386, "m6in.xlarge": 0.337,
     "m7g.xlarge": 0.201, "m7gd.xlarge": 0.263, "m7i-flex.xlarge": 0.235, "m7i.xlarge": 0.248,
-    "m8g.xlarge": 0.221, "m8i.xlarge": 0.260, "r5.xlarge": 0.304, "r5a.xlarge": 0.272,
+    "m8g.xlarge": 0.221, "m9g.xlarge": 0.24056, "m8i.xlarge": 0.260, "r5.xlarge": 0.304, "r5a.xlarge": 0.272,
     "r5ad.xlarge": 0.316, "r5b.xlarge": 0.356, "r5d.xlarge": 0.346, "r5dn.xlarge": 0.398,
     "r5n.xlarge": 0.356, "r6g.xlarge": 0.244, "r6gd.xlarge": 0.277, "r6i.xlarge": 0.304,
     "r6id.xlarge": 0.363, "r7g.xlarge": 0.258, "r7gd.xlarge": 0.327, "r7i.xlarge": 0.319,
@@ -36,7 +36,7 @@ PRICE = {
 }
 
 # EC2 세대(6/7/8/9) -> Graviton 칩 세대(2/3/4/5). 예: c8g.xlarge는 EC2 8세대이자 Graviton4.
-# c9g.xlarge(Graviton5)는 2026-11 추가 — 가격은 aws pricing get-products(ap-northeast-2 Linux OD) 조회값.
+# c9g.xlarge(Graviton5)는 2026-11, m9g.xlarge(Graviton5)는 2026-12 추가 — 가격은 aws pricing get-products(ap-northeast-2 Linux OD) 조회값.
 GRAVITON_GEN_NUM = {6: 2, 7: 3, 8: 4, 9: 5}
 
 

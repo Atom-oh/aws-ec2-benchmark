@@ -1,0 +1,67 @@
+===== Web Benchmark: m9g.xlarge run 2 =====
+Server-Version: dotnet .NET 10.0.14 aspnetcore kestrel Arm64
+Client-Node: ip-10-2-37-32.ap-northeast-2.compute.internal
+Timestamp: 2026-12-07T07:21:57+00:00
+
+=== Warm-up (json, 15s) ===
+=== wrk Test (endpoint=plaintext, 6 threads, 128 connections, 30s) ===
+Running 30s test @ http://web-dotnet-remote-m9g-xlarge:8080/plaintext
+  6 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency   369.70us  241.43us  15.22ms   95.96%
+    Req/Sec    54.94k     4.02k   68.89k    70.44%
+  Latency Distribution
+     50%  338.00us
+     75%  390.00us
+     90%  460.00us
+     99%    0.92ms
+  9838363 requests in 30.09s, 1.21GB read
+Requests/sec: 326996.53
+Transfer/sec:     41.16MB
+
+=== wrk Test (endpoint=json, 6 threads, 128 connections, 30s) ===
+Running 30s test @ http://web-dotnet-remote-m9g-xlarge:8080/json
+  6 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency   373.38us  181.27us  10.64ms   95.90%
+    Req/Sec    54.32k     3.67k   81.10k    71.44%
+  Latency Distribution
+     50%  347.00us
+     75%  396.00us
+     90%  454.00us
+     99%    1.11ms
+  9729013 requests in 30.06s, 1.69GB read
+Requests/sec: 323618.67
+Transfer/sec:     57.40MB
+
+=== wrk Test (endpoint=compute, 6 threads, 128 connections, 30s) ===
+Running 30s test @ http://web-dotnet-remote-m9g-xlarge:8080/compute
+  6 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency    40.75ms    9.94ms 112.50ms   78.11%
+    Req/Sec   517.19     85.08     1.02k    57.50%
+  Latency Distribution
+     50%   40.07ms
+     75%   42.15ms
+     90%   51.98ms
+     99%   72.34ms
+  92724 requests in 30.10s, 16.18MB read
+Requests/sec:   3080.83
+Transfer/sec:    550.58KB
+
+=== wrk Test (endpoint=json, 6 threads, 512 connections, 30s) ===
+Running 30s test @ http://web-dotnet-remote-m9g-xlarge:8080/json
+  6 threads and 512 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     1.41ms  417.80us  11.76ms   80.75%
+    Req/Sec    55.86k     3.60k   69.32k    68.32%
+  Latency Distribution
+     50%    1.35ms
+     75%    1.57ms
+     90%    1.86ms
+     99%    2.75ms
+  10000831 requests in 30.08s, 1.73GB read
+Requests/sec: 332484.46
+Transfer/sec:     58.98MB
+
+Benchmark Complete

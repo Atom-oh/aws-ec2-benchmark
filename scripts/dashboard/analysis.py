@@ -29,7 +29,7 @@ PEER_WARN = 0.15       # 같은 프로세서 짝의 성능 차이가 ±15%를 �
 # 같은 세대·같은 패밀리 Graviton/Intel 짝 (xlarge 이름 규칙). 존재하는 것만 사용된다.
 PAIR_SPECS = (
     [(f"{f}{g}g.xlarge", f"{f}{g}i.xlarge", f"{g}세대") for g in (6, 7, 8) for f in "cmr"]
-    + [("c9g.xlarge", "c8i.xlarge", "최신(Graviton5 vs Intel 8세대)")]
+    + [(f"{f}9g.xlarge", f"{f}8i.xlarge", "최신(Graviton5 vs Intel 8세대)") for f in "cm"]
 )
 AMD_PAIRS = [(f"{f}5a.xlarge", f"{f}5.xlarge", "5세대") for f in "cmr"]
 FLEX_PAIRS = [("c7i-flex.xlarge", "c7i.xlarge", "7세대"), ("m7i-flex.xlarge", "m7i.xlarge", "7세대"),
@@ -38,12 +38,13 @@ FLEX_PAIRS = [("c7i-flex.xlarge", "c7i.xlarge", "7세대"), ("m7i-flex.xlarge", 
 # 세대 교체 체인 (패밀리별, 같은 벤더 계열)
 UPLIFT_CHAINS = (
     [[f"{f}5.xlarge", f"{f}6i.xlarge", f"{f}7i.xlarge", f"{f}8i.xlarge"] for f in "cmr"]
-    + [["c6g.xlarge", "c7g.xlarge", "c8g.xlarge", "c9g.xlarge"]]
-    + [[f"{f}6g.xlarge", f"{f}7g.xlarge", f"{f}8g.xlarge"] for f in "mr"]
+    + [[f"{f}6g.xlarge", f"{f}7g.xlarge", f"{f}8g.xlarge", f"{f}9g.xlarge"] for f in "cm"]
+    + [["r6g.xlarge", "r7g.xlarge", "r8g.xlarge"]]
 )
 # 같은 프로세서의 C/M/R (메모리 2배씩, 가격 상승 대비 성능이 따라오는지)
 FAMILY_SETS = [["c8i.xlarge", "m8i.xlarge", "r8i.xlarge"], ["c8g.xlarge", "m8g.xlarge", "r8g.xlarge"],
-               ["c7i.xlarge", "m7i.xlarge", "r7i.xlarge"], ["c7g.xlarge", "m7g.xlarge", "r7g.xlarge"]]
+               ["c7i.xlarge", "m7i.xlarge", "r7i.xlarge"], ["c7g.xlarge", "m7g.xlarge", "r7g.xlarge"],
+               ["c9g.xlarge", "m9g.xlarge"]]
 
 
 def summarize(runs):
