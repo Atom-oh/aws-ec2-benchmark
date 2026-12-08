@@ -7,6 +7,7 @@ started 라인의 "in X.XXX seconds" 값을 사용한다.
 import csv
 import re
 import statistics
+from datetime import datetime, timezone
 
 import analysis
 from common import BASE_DIR, PRICE, RESULTS_DIR, canonical_instances, gen_family, mean
@@ -210,13 +211,22 @@ def session_drift(instances):
         allp = [v for rd in sorted(clock.glob("round*")) for v in peak_runs(rd / name)[0]]
         o = analysis.summarize(allp)
         out.append({"name": name, "arch": gen_family(name)["arch"], "current": cur["value"], "other": o["value"],
-                    "change": round(o["value"] / cur["value"] - 1, 4), "source": "2026-11 재측정",
+                    "change": round(o["value"] / cur["value"] - 1, 4), "source": f"{remeasure_month(clock, name)} 재측정",
                     "same_config": True, "other_profile": "C2 전용 (동일 설정)", "rounds": rounds})
     return sorted(out, key=lambda r: (r["source"], r["arch"] != "graviton", r["name"]))
 
 
+def remeasure_month(clock, name):
+    """재측정 세션의 연-월(회차 로그의 RUN_START epoch 기준). c 패밀리는 2026-11, m 패밀리는 2026-12."""
+    for lp in sorted(clock.glob(f"round*/{name}/wrk*.log")):
+        m = re.search(r"^RUN_START:\s*(\d+)", lp.read_text(errors="replace"), re.M)
+        if m:
+            return datetime.fromtimestamp(int(m.group(1)), timezone.utc).strftime("%Y-%m")
+    return "2026-11"
+
+
 def remeasure_same_session():
-    """2026-11 같은 세션 재측정(springboot-clock 라운드 + springboot-threads의 -t2 회차, C2 전용, 호스트 여러 대)으로
+    """같은 세션 재측정(2026-11 c 패밀리·2026-12 m 패밀리, springboot-clock 라운드 + springboot-threads의 -t2 회차, C2 전용, 호스트 여러 대)으로
     8세대·Graviton5 짝을 다시 계산한다. 4월 본 데이터의 c8g가 재측정보다 13% 높게 나와(세션·이미지 차이 의심)
     단일 세션 값만으로는 c8g/c8i 판정이 흔들리므로, 같은 세션끼리 비교한 값을 리포트의 기준 판정으로 쓴다."""
     stats, hosts = {}, {}
@@ -235,9 +245,10 @@ def remeasure_same_session():
                 hosts.setdefault(inst_dir.name, set()).add(node.group(1) if node else lp.parent.as_posix())
     summ = {n: analysis.summarize(v) for n, v in stats.items()}
     pairs = [q for q in (analysis.pair(summ, PRICE, a, b) for a, b in
-             (("c8g.xlarge", "c8i.xlarge"), ("c9g.xlarge", "c8i.xlarge"), ("c9g.xlarge", "c8g.xlarge"))) if q]
+             [(f"{f}{a}", f"{f}{b}") for f in "cm" for a, b in
+              (("8g.xlarge", "8i.xlarge"), ("9g.xlarge", "8i.xlarge"), ("9g.xlarge", "8g.xlarge"))]) if q]
     for q in pairs:
-        if q["right"] == "c8g.xlarge":
+        if q["right"].endswith("8g.xlarge"):
             q["verdict"] = q["perf_verdict"] = None  # 같은 아키텍처 비교 — 판정 대신 향상률만
     return {"stats": summ, "hosts": {n: len(h) for n, h in hosts.items()}, "pairs": pairs}
 

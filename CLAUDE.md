@@ -34,8 +34,14 @@ EKS EC2 Node Benchmark - 다양한 EC2 인스턴스 타입(5세대~8세대, 54�
 - analysis.py: m9g/m8i 짝(`PAIR_SPECS`), m 세대 체인 m6g→m7g→m8g→m9g, 같은 프로세서 C/M `["c9g","m9g"]` 추가.
   report.js의 Graviton5 문장·짝은 `${pf}9g`로 일반화(r9g는 없어 자동 생략), 종합 판정표 Graviton5 열은 기존
   패밀리 치환으로 m 행에서 m9g/m8i를 읽는다.
-  SpringBoot·web 탭 본문도 m9g 포함: SpringBoot는 같은 세션 재측정(c9g만)이 없어 m9g/m8i는 본 데이터 짝으로 따로 표기,
-  web은 시나리오·세대 문장을 c/m 루프로.
+  SpringBoot·web 탭 본문도 m9g 포함(web은 시나리오·세대 문장을 c/m 루프로).
+- **SpringBoot M 패밀리 같은 세션 재측정(2026-12-08)**: c9g 재측정(2026-11)과 같은 방식 — m9g·m8i·m8g를 한 세션에서
+  라운드 A/B/C × 5회(C2 전용, wrk -t2, `RESULTS_SUBDIR=springboot-clock/round<X> SKIP_COLDSTART=1 backfill-springboot.sh`),
+  라운드마다 빈 노드클레임을 지워 새 호스트(타입당 3대) 강제. node-sampler DaemonSet 대상도 이 3개로 바꿈
+  (`benchmarks/system/node-sampler.yaml`, 라이브도 patch). 결과: m9g/m8i 처리량 1.42배·가격 대비 1.53배(Graviton 우위,
+  본 데이터 짝 1.48과 일관), m8g/m8i 0.98배(비슷 — c8g/c8i 0.97과 같은 양상), 4월 값 대비 드리프트 m9g +1.7%·m8i −1.9%·m8g −5.4%.
+  파서 `remeasure_same_session()`이 c·m 패밀리 짝을 모두 만들고, 재측정 월은 회차 로그 `RUN_START`에서 읽는다
+  (드리프트 라벨 "2026-11 재측정"/"2026-12 재측정"). 탭은 m9g 재측정 짝이 있으면 그 값으로 판정한다.
 - **web 파서 완료 조건**: 정본 전부가 5회 완료된 스택만 보이던 규칙이라 신규 인스턴스를 목록에 넣으면 web 탭이 통째로
   비었다(coverage 55→0) → 어느 web 스택에도 디렉터리가 없는 인스턴스는 완료 조건에서 제외. 백필이 web 스택 하나라도
   시작되면 나머지 스택은 m9g가 끝날 때까지 다시 숨는다 — web 백필은 5개 스택을 이어서 끝낼 것.

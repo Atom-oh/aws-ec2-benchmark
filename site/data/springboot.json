@@ -5494,6 +5494,51 @@
         "roundA": 82679.04,
         "roundB": 75206.23
       }
+    },
+    {
+      "name": "m8g.xlarge",
+      "arch": "graviton",
+      "current": 72213.71,
+      "other": 68312.3,
+      "change": -0.054,
+      "source": "2026-12 재측정",
+      "same_config": true,
+      "other_profile": "C2 전용 (동일 설정)",
+      "rounds": {
+        "roundA": 68297.01,
+        "roundB": 67901.59,
+        "roundC": 71170.96
+      }
+    },
+    {
+      "name": "m9g.xlarge",
+      "arch": "graviton",
+      "current": 114328.74,
+      "other": 116213.89,
+      "change": 0.0165,
+      "source": "2026-12 재측정",
+      "same_config": true,
+      "other_profile": "C2 전용 (동일 설정)",
+      "rounds": {
+        "roundA": 115175.18,
+        "roundB": 116213.89,
+        "roundC": 116904.93
+      }
+    },
+    {
+      "name": "m8i.xlarge",
+      "arch": "intel",
+      "current": 83390.09,
+      "other": 81835.91,
+      "change": -0.0186,
+      "source": "2026-12 재측정",
+      "same_config": true,
+      "other_profile": "C2 전용 (동일 설정)",
+      "rounds": {
+        "roundA": 80966.74,
+        "roundB": 81835.91,
+        "roundC": 82286.69
+      }
     }
   ],
   "sustained_default": {
@@ -12440,6 +12485,78 @@
           113945.54,
           113302.44
         ]
+      },
+      "m8i.xlarge": {
+        "value": 81835.91,
+        "cv": 1.16,
+        "n": 15,
+        "min": 78681.41,
+        "max": 82373.6,
+        "runs": [
+          81147.86,
+          80966.74,
+          82320.76,
+          78681.41,
+          80664.71,
+          82068.41,
+          82098.07,
+          81762.17,
+          81835.91,
+          80854.65,
+          81202.51,
+          82297.61,
+          82373.6,
+          82286.69,
+          82118.2
+        ]
+      },
+      "m9g.xlarge": {
+        "value": 116213.89,
+        "cv": 0.7,
+        "n": 15,
+        "min": 114714.83,
+        "max": 117456.34,
+        "runs": [
+          116249.55,
+          114714.83,
+          114818.2,
+          115175.18,
+          115395.44,
+          116560.6,
+          115798.66,
+          116213.89,
+          116661.74,
+          115441.38,
+          117233.43,
+          116610.26,
+          117456.34,
+          116904.93,
+          116201.1
+        ]
+      },
+      "m8g.xlarge": {
+        "value": 68312.3,
+        "cv": 2.24,
+        "n": 15,
+        "min": 67175.03,
+        "max": 71357.66,
+        "runs": [
+          67335.91,
+          67175.03,
+          68355.68,
+          68312.3,
+          68297.01,
+          68636.28,
+          67641.22,
+          67901.59,
+          68290.01,
+          67759.78,
+          71357.66,
+          71170.96,
+          70872.11,
+          71326.02,
+          70988.85
+        ]
       }
     },
     "hosts": {
@@ -12447,7 +12564,10 @@
       "c7i.xlarge": 2,
       "c8g.xlarge": 3,
       "c8i.xlarge": 3,
-      "c9g.xlarge": 3
+      "c9g.xlarge": 3,
+      "m8i.xlarge": 3,
+      "m9g.xlarge": 3,
+      "m8g.xlarge": 3
     },
     "pairs": [
       {
@@ -12474,6 +12594,33 @@
         "perf": 1.6907,
         "price": 1.0871,
         "ppd": 1.5552,
+        "verdict": null,
+        "perf_verdict": null
+      },
+      {
+        "left": "m8g.xlarge",
+        "right": "m8i.xlarge",
+        "perf": 0.8347,
+        "price": 0.85,
+        "ppd": 0.9821,
+        "verdict": "비슷",
+        "perf_verdict": "Intel 우위"
+      },
+      {
+        "left": "m9g.xlarge",
+        "right": "m8i.xlarge",
+        "perf": 1.4201,
+        "price": 0.9252,
+        "ppd": 1.5348,
+        "verdict": "Graviton 우위",
+        "perf_verdict": "Graviton 우위"
+      },
+      {
+        "left": "m9g.xlarge",
+        "right": "m8g.xlarge",
+        "perf": 1.7012,
+        "price": 1.0885,
+        "ppd": 1.5629,
         "verdict": null,
         "perf_verdict": null
       }
@@ -12596,6 +12743,78 @@
         "host": "i-065c141da86554ddf",
         "zone": "ap-northeast-2a",
         "rps": 114708,
+        "mhz": null,
+        "runs": 5
+      },
+      {
+        "instance": "m8g.xlarge",
+        "host": "i-04972429a26f01c8c",
+        "zone": "ap-northeast-2b",
+        "rps": 67902,
+        "mhz": null,
+        "runs": 5
+      },
+      {
+        "instance": "m8g.xlarge",
+        "host": "i-082e566ad84b7ea35",
+        "zone": "ap-northeast-2c",
+        "rps": 71171,
+        "mhz": null,
+        "runs": 5
+      },
+      {
+        "instance": "m8g.xlarge",
+        "host": "i-0f302f03a107ebf1f",
+        "zone": "ap-northeast-2a",
+        "rps": 68297,
+        "mhz": null,
+        "runs": 5
+      },
+      {
+        "instance": "m8i.xlarge",
+        "host": "i-00f4486f255a23967",
+        "zone": "ap-northeast-2a",
+        "rps": 81836,
+        "mhz": 3900,
+        "runs": 5
+      },
+      {
+        "instance": "m8i.xlarge",
+        "host": "i-06438cdfa8d650af8",
+        "zone": "ap-northeast-2b",
+        "rps": 82287,
+        "mhz": 3900,
+        "runs": 5
+      },
+      {
+        "instance": "m8i.xlarge",
+        "host": "i-0b7931ebfb6b1266f",
+        "zone": "ap-northeast-2b",
+        "rps": 80967,
+        "mhz": 3887,
+        "runs": 5
+      },
+      {
+        "instance": "m9g.xlarge",
+        "host": "i-02e1fcc120bd6dc79",
+        "zone": "ap-northeast-2a",
+        "rps": 116214,
+        "mhz": null,
+        "runs": 5
+      },
+      {
+        "instance": "m9g.xlarge",
+        "host": "i-04ede6648d6087996",
+        "zone": "ap-northeast-2a",
+        "rps": 116905,
+        "mhz": null,
+        "runs": 5
+      },
+      {
+        "instance": "m9g.xlarge",
+        "host": "i-0de7712e55f352e4a",
+        "zone": "ap-northeast-2c",
+        "rps": 115175,
         "mhz": null,
         "runs": 5
       }
