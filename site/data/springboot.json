@@ -5529,13 +5529,15 @@
       "name": "r8g.xlarge",
       "arch": "graviton",
       "current": 79032.31,
-      "other": 68372.66,
-      "change": -0.1349,
+      "other": 68251.11,
+      "change": -0.1364,
       "source": "2026-12 재측정",
       "same_config": true,
       "other_profile": "C2 전용 (동일 설정)",
       "rounds": {
-        "roundA": 68372.66
+        "roundA": 68372.66,
+        "roundB": 66068.19,
+        "roundC": 68647.44
       }
     },
     {
@@ -5557,13 +5559,15 @@
       "name": "r8i.xlarge",
       "arch": "intel",
       "current": 85241.32,
-      "other": 81513.67,
-      "change": -0.0437,
+      "other": 80576.44,
+      "change": -0.0547,
       "source": "2026-12 재측정",
       "same_config": true,
       "other_profile": "C2 전용 (동일 설정)",
       "rounds": {
-        "roundA": 81513.67
+        "roundA": 81513.67,
+        "roundB": 79839.96,
+        "roundC": 80013.61
       }
     }
   ],
@@ -12585,31 +12589,51 @@
         ]
       },
       "r8g.xlarge": {
-        "value": 68372.66,
-        "cv": 0.31,
-        "n": 5,
-        "min": 68038.72,
-        "max": 68684.08,
+        "value": 68251.11,
+        "cv": 1.79,
+        "n": 15,
+        "min": 65457.33,
+        "max": 69030.5,
         "runs": [
           68684.08,
           68372.66,
           68038.72,
           68251.11,
-          68388.2
+          68388.2,
+          66448.67,
+          66068.19,
+          65457.33,
+          66154.57,
+          65822.08,
+          68908.52,
+          68647.44,
+          68047.26,
+          69030.5,
+          68257.35
         ]
       },
       "r8i.xlarge": {
-        "value": 81513.67,
-        "cv": 0.76,
-        "n": 5,
-        "min": 81055.05,
+        "value": 80576.44,
+        "cv": 1.15,
+        "n": 15,
+        "min": 79090.41,
         "max": 82726.68,
         "runs": [
           82726.68,
           81513.67,
           81796.98,
           81055.05,
-          81059.02
+          81059.02,
+          80758.83,
+          80576.44,
+          79704.48,
+          79647.89,
+          79839.96,
+          80013.61,
+          80080.28,
+          79090.41,
+          79927.13,
+          80746.29
         ]
       }
     },
@@ -12622,8 +12646,8 @@
       "m8i.xlarge": 3,
       "m9g.xlarge": 3,
       "m8g.xlarge": 3,
-      "r8g.xlarge": 1,
-      "r8i.xlarge": 1
+      "r8g.xlarge": 3,
+      "r8i.xlarge": 3
     },
     "pairs": [
       {
@@ -12683,9 +12707,9 @@
       {
         "left": "r8g.xlarge",
         "right": "r8i.xlarge",
-        "perf": 0.8388,
+        "perf": 0.847,
         "price": 0.8478,
-        "ppd": 0.9894,
+        "ppd": 0.9991,
         "verdict": "비슷",
         "perf_verdict": "Intel 우위"
       }
@@ -12994,15 +13018,31 @@
             "verdict": "비슷",
             "left_cv": 0.31,
             "right_cv": 0.76
+          },
+          {
+            "round": "B",
+            "ppd": 0.9761,
+            "perf": 0.8275,
+            "verdict": "비슷",
+            "left_cv": 0.51,
+            "right_cv": 0.58
+          },
+          {
+            "round": "C",
+            "ppd": 1.012,
+            "perf": 0.8579,
+            "verdict": "비슷",
+            "left_cv": 0.55,
+            "right_cv": 0.66
           }
         ],
-        "ppd_min": 0.9894,
-        "ppd_max": 0.9894,
+        "ppd_min": 0.9761,
+        "ppd_max": 1.012,
         "pooled": {
-          "ppd": 0.9894,
-          "perf": 0.8388,
+          "ppd": 0.9991,
+          "perf": 0.847,
           "verdict": "비슷",
-          "n": 5
+          "n": 15
         },
         "canonical": {
           "ppd": 1.0937,
@@ -13013,37 +13053,45 @@
       }
     ],
     "host_spread": {
-      "m9g.xlarge": {
-        "rounds": 3,
+      "c7i.xlarge": {
+        "rounds": 2,
         "spread_pct": 1.5
+      },
+      "r8i.xlarge": {
+        "rounds": 3,
+        "spread_pct": 2.1
       },
       "c8g.xlarge": {
         "rounds": 3,
         "spread_pct": 4.1
       },
-      "m8i.xlarge": {
-        "rounds": 3,
-        "spread_pct": 1.6
-      },
-      "c7i.xlarge": {
+      "c7i-flex.xlarge": {
         "rounds": 2,
-        "spread_pct": 1.5
-      },
-      "m8g.xlarge": {
-        "rounds": 3,
-        "spread_pct": 4.8
+        "spread_pct": 5.2
       },
       "c9g.xlarge": {
         "rounds": 3,
         "spread_pct": 0.7
       },
-      "c7i-flex.xlarge": {
-        "rounds": 2,
-        "spread_pct": 5.2
+      "m8i.xlarge": {
+        "rounds": 3,
+        "spread_pct": 1.6
+      },
+      "m9g.xlarge": {
+        "rounds": 3,
+        "spread_pct": 1.5
+      },
+      "r8g.xlarge": {
+        "rounds": 3,
+        "spread_pct": 3.9
       },
       "c8i.xlarge": {
         "rounds": 3,
         "spread_pct": 10.3
+      },
+      "m8g.xlarge": {
+        "rounds": 3,
+        "spread_pct": 4.8
       }
     }
   }

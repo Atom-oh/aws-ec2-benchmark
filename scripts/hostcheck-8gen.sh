@@ -18,9 +18,10 @@ C8="c8g.xlarge c8i.xlarge"; M8="m8g.xlarge m8i.xlarge"; R8="r8g.xlarge r8i.xlarg
 
 # bench → "타입 목록|서버 app 라벨"
 declare -A TYPES=([kafka-max]="$C8 $M8 $R8" [valkey-io4]="$C8 $M8 $R8" [redis-io4]="$C8" [iperf3]="$C8"
-                  [redis]="$M8" [valkey]="$M8" [springboot]="$R8")
+                  [redis]="$M8" [valkey]="$M8" [springboot]="$R8" [postgres]="$C8 $M8 $R8")
 declare -A LABEL=([kafka-max]=kafka-server [valkey-io4]=valkey-io4-remote-server [redis-io4]=redis-io4-remote-server
-                  [iperf3]=iperf3-server [redis]=redis-remote-server [valkey]=valkey-remote-server [springboot]=springboot-server)
+                  [iperf3]=iperf3-server [redis]=redis-remote-server [valkey]=valkey-remote-server [springboot]=springboot-server
+                  [postgres]=postgres-remote-server)
 
 cache(){ # <name> <server-tpl> <client-tpl> <label> <round> <types>
   RESULTS_DIR="$OUT/$1/round$5" INSTANCES_OVERRIDE="$6" "$SCRIPT_DIR/generate-cache-remote-benchmark.sh" \
@@ -32,6 +33,7 @@ run_round(){ # <bench> <round>
     valkey)     cache valkey benchmarks/valkey/valkey-server-remote.yaml benchmarks/valkey/valkey-benchmark-remote.yaml valkey-remote-server "$r" "$t" ;;
     redis-io4)  cache redis-io4 benchmarks/redis-io4/redis-io4-server-remote.yaml benchmarks/redis/redis-benchmark-remote.yaml redis-io4-remote-server "$r" "$t" ;;
     valkey-io4) cache valkey-io4 benchmarks/valkey-io4/valkey-io4-server-remote.yaml benchmarks/valkey/valkey-benchmark-remote.yaml valkey-io4-remote-server "$r" "$t" ;;
+    postgres)   SERVER_READY_TIMEOUT=600 JOB_TIMEOUT=2400 cache postgres benchmarks/postgres/postgres-server-remote.yaml benchmarks/postgres/postgres-benchmark-remote.yaml postgres-remote-server "$r" "$t" ;;
     kafka-max)  RESULTS_DIR="$OUT/kafka-max/round$r" INSTANCES_OVERRIDE="$t" CODECS=uncompressed RUNS=5 "$SCRIPT_DIR/generate-kafka-max-benchmark.sh" ;;
     # 맨 wait 금지 — chain()의 track 무한 루프까지 기다려 멈춘다(2026-12-12 실제 발생). 띄운 PID만 기다릴 것.
     iperf3)     for i in $t; do OUTNAME="hostcheck/iperf3/round$r" "$SCRIPT_DIR/backfill-job.sh" iperf3 "$i" 5 & pids+=($!); done; wait "${pids[@]}" ;;
@@ -60,7 +62,7 @@ chain(){ local b=$1 r nf tp
   log "$b 끝"
 }
 
-BENCHES=("$@"); [ ${#BENCHES[@]} -eq 0 ] && BENCHES=(kafka-max valkey-io4 redis-io4 iperf3 redis valkey springboot)
+BENCHES=("$@"); [ ${#BENCHES[@]} -eq 0 ] && BENCHES=(kafka-max valkey-io4 redis-io4 iperf3 redis valkey springboot postgres)
 mkdir -p "$OUT/logs"
 # 시작 전 대상 타입의 빈 노드를 한 번 정리(이전 측정의 호스트 재사용 방지). 체인별로 하면 같은 타입을 쓰는
 # 다른 체인의 서버 노드가 사라지길 기다리느라 멈춘다.

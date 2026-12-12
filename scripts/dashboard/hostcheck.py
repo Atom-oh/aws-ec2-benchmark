@@ -50,6 +50,7 @@ SPECS = {
     "valkey-io4": (HC / "valkey-io4", "run*.log", _set_rps("valkey_io4")),
     "iperf3": (HC / "iperf3", "run*.log", lambda p: _parser("iperf3").parse_log(p)["parallel_gbps"]),
     "kafka": (HC / "kafka-max", "uncompressed-run*.log", _kafka_max),
+    "postgres": (HC / "postgres", "run*.log", lambda p: (_parser("postgres").parse_log(p) or {}).get("rw_tps")),
     # SpringBoot는 기존 같은 세션 재측정 폴더(c·m 패밀리 2026-11~12, r 패밀리는 이번 호스트 재측정)를 그대로 읽는다.
     "springboot": (RESULTS_DIR / "springboot-clock", "wrk*.log", _springboot),
 }
