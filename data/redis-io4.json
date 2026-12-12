@@ -6237,5 +6237,70 @@
         "r7g.xlarge"
       ]
     }
+  },
+  "hostcheck": {
+    "metric": "set_rps",
+    "label": "Redis io-threads 4 SET 처리량",
+    "rounds": [
+      "A",
+      "B",
+      "C"
+    ],
+    "pairs": [
+      {
+        "left": "c8g.xlarge",
+        "right": "c8i.xlarge",
+        "rounds": [
+          {
+            "round": "A",
+            "ppd": 1.1747,
+            "perf": 0.9974,
+            "verdict": "Graviton 우위",
+            "left_cv": 14.72,
+            "right_cv": 10.41
+          },
+          {
+            "round": "B",
+            "ppd": 1.3998,
+            "perf": 1.1885,
+            "verdict": "Graviton 우위",
+            "left_cv": 12.48,
+            "right_cv": 7.03
+          },
+          {
+            "round": "C",
+            "ppd": 1.1973,
+            "perf": 1.0165,
+            "verdict": "Graviton 우위",
+            "left_cv": 13.03,
+            "right_cv": 10.15
+          }
+        ],
+        "ppd_min": 1.1747,
+        "ppd_max": 1.3998,
+        "pooled": {
+          "ppd": 1.2032,
+          "perf": 1.0216,
+          "verdict": "Graviton 우위",
+          "n": 15
+        },
+        "canonical": {
+          "ppd": 1.1312,
+          "verdict": "Graviton 우위"
+        },
+        "round_verdicts_agree": true,
+        "canonical_in_range": false
+      }
+    ],
+    "host_spread": {
+      "c8g.xlarge": {
+        "rounds": 3,
+        "spread_pct": 1.6
+      },
+      "c8i.xlarge": {
+        "rounds": 3,
+        "spread_pct": 17.3
+      }
+    }
   }
 }
