@@ -1,0 +1,121 @@
+# Kafka 진단 샘플러 (DaemonSet) — 브로커·클라이언트 노드의 네트워크/디스크/CPU를 1초 간격으로 stdout에 기록.
+# 베이스라인 고지연 원인(브로커 경로 상한 vs 네트워크 셰이핑 vs 디스크 writeback vs noisy neighbor)을 가리기 위함.
+# scripts/collect-node-sampler.sh를 SAMPLER_APP=kafka-diag-sampler OUT=results/kafka-diag/sampler로 돌려 수집한다.
+#
+# - hostNetwork: 노드 NIC(ENA)의 바이트 카운터와 ethtool 통계(*_allowance_exceeded)를 읽으려면 호스트 netns가 필요.
+#   /proc/diskstats·/proc/vmstat·/proc/stat은 네임스페이스와 무관한 노드 전체 값.
+# - `benchmark` 라벨을 붙이지 않는다 → 벤치마크 Pod의 podAntiAffinity(benchmark Exists)에 걸리지 않음.
+# - 대상: 진단할 서버 타입 + benchmark-client 노드. 다른 세션 노드(sb-flex48 등, *-flex 타입)는 목록에 넣지 말 것.
+# - 출력 한 줄(키=값): ts node util iow sirq steal rx_MBps tx_MBps dw_MBps dr_MBps dirty_MB wb_MB retrans_ps
+#   bw_in_exc bw_out_exc pps_exc ct_exc ll_exc  (마지막 5개는 ENA 누적 카운터 — 증가분이 셰이핑 발생)
+#   속도(*_MBps, retrans_ps)는 샘플 간 실제 경과 시간으로 나눈다(ethtool 호출로 한 주기가 1초보다 길다).
+#   ⚠️ 2026-12-12 라운드 A 로그(05:4x)는 1초로 나눠 약 1.5배 부풀어 있음 — 타입 간 상대 비교만 유효.
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kafka-diag-sampler
+  namespace: benchmark
+  labels:
+    app: kafka-diag-sampler
+spec:
+  selector:
+    matchLabels:
+      app: kafka-diag-sampler
+  template:
+    metadata:
+      labels:
+        app: kafka-diag-sampler
+    spec:
+      hostNetwork: true
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node.kubernetes.io/instance-type
+                    operator: In
+                    values: ["c7g.xlarge", "m7gd.xlarge", "r7gd.xlarge", "m6in.xlarge"]  # 2026-12 Kafka 진단 2단계 (1단계: c8i·c7g·c8g·c7gd)
+                  - key: node-pool
+                    operator: In
+                    values: ["benchmark-server"]
+              - matchExpressions:
+                  - key: node-type
+                    operator: In
+                    values: ["benchmark-client"]
+      tolerations:
+        - key: "benchmark"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+        - key: "benchmark-client"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: sampler
+          image: nicolaka/netshoot:v0.13
+          securityContext:
+            capabilities:
+              add: ["NET_ADMIN"]
+          resources:
+            requests:
+              cpu: "20m"
+              memory: "32Mi"
+            limits:
+              cpu: "100m"
+              memory: "64Mi"
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          command:
+            - /bin/bash
+            - -c
+            - |
+              IFACES=""
+              for d in /sys/class/net/*; do
+                drv=$(basename "$(readlink -f "$d/device/driver" 2>/dev/null)" 2>/dev/null)
+                [ "$drv" = ena ] && IFACES="$IFACES $(basename "$d")"
+              done
+              echo "# node=${NODE_NAME} ena_ifaces=${IFACES}"
+              snap(){
+                # cpu: total idle iowait softirq steal
+                awk '/^cpu /{t=0; for(i=2;i<=NF;i++) t+=$i; print t, $5+$6, $6, $8, $9}' /proc/stat
+                awk -v l="$IFACES" 'BEGIN{n=split(l,a," "); for(i=1;i<=n;i++) w[a[i]]=1}
+                  {gsub(/:/," "); if ($1 in w) {rx+=$2; tx+=$10}} END{print rx+0, tx+0}' /proc/net/dev
+                awk '$3 ~ /^(nvme[0-9]+n[0-9]+|xvd[a-z]+)$/ {r+=$6; w+=$10} END{print r+0, w+0}' /proc/diskstats
+                awk '/^Tcp:/{if (h) print $13; h=1}' /proc/net/snmp
+              }
+              ena(){
+                local s=0 bi=0 bo=0 pp=0 ct=0 ll=0 out
+                for i in $IFACES; do
+                  out=$(ethtool -S "$i" 2>/dev/null)
+                  bi=$((bi + $(echo "$out" | awk '/bw_in_allowance_exceeded/{print $2+0; f=1} END{if(!f) print 0}')))
+                  bo=$((bo + $(echo "$out" | awk '/bw_out_allowance_exceeded/{print $2+0; f=1} END{if(!f) print 0}')))
+                  pp=$((pp + $(echo "$out" | awk '/pps_allowance_exceeded/{print $2+0; f=1} END{if(!f) print 0}')))
+                  ct=$((ct + $(echo "$out" | awk '/conntrack_allowance_exceeded/{print $2+0; f=1} END{if(!f) print 0}')))
+                  ll=$((ll + $(echo "$out" | awk '/linklocal_allowance_exceeded/{print $2+0; f=1} END{if(!f) print 0}')))
+                done
+                echo "$bi $bo $pp $ct $ll"
+              }
+              mapfile -t P < <(snap); pw=$EPOCHREALTIME
+              read -r pt pi piw pso pst <<< "${P[0]}"; read -r prx ptx <<< "${P[1]}"; read -r pdr pdw <<< "${P[2]}"; prt="${P[3]}"
+              while true; do
+                sleep 1
+                mapfile -t C < <(snap); w=$EPOCHREALTIME
+                read -r t i iw so st <<< "${C[0]}"; read -r rx tx <<< "${C[1]}"; read -r dr dw <<< "${C[2]}"; rt="${C[3]}"
+                read -r bi bo pp ct ll <<< "$(ena)"
+                dirty=$(awk '/^nr_dirty /{print $2*4/1024} ' /proc/vmstat); wb=$(awk '/^nr_writeback /{print $2*4/1024}' /proc/vmstat)
+                awk -v dt=$((t-pt)) -v di=$((i-pi)) -v diw=$((iw-piw)) -v dso=$((so-pso)) -v dst=$((st-pst)) \
+                    -v drx=$((rx-prx)) -v dtx=$((tx-ptx)) -v ddr=$((dr-pdr)) -v ddw=$((dw-pdw)) -v drt=$((rt-prt)) \
+                    -v el="$(awk -v a="$w" -v b="$pw" 'BEGIN{print a-b}')" -v ts="$(date +%s)" -v node="$NODE_NAME" -v dirty="$dirty" -v wb="$wb" \
+                    -v bi=$bi -v bo=$bo -v pp=$pp -v ct=$ct -v ll=$ll \
+                  'BEGIN{ if (dt<=0) dt=1; if (el<=0) el=1;
+                    printf "ts=%s node=%s util=%.1f iow=%.1f sirq=%.1f steal=%.1f rx_MBps=%.1f tx_MBps=%.1f dw_MBps=%.1f dr_MBps=%.1f dirty_MB=%.0f wb_MB=%.0f retrans_ps=%d bw_in_exc=%d bw_out_exc=%d pps_exc=%d ct_exc=%d ll_exc=%d\n",
+                      ts, node, (1-di/dt)*100, diw/dt*100, dso/dt*100, dst/dt*100, drx/1048576/el, dtx/1048576/el,
+                      ddw*512/1048576/el, ddr*512/1048576/el, dirty, wb, drt/el, bi, bo, pp, ct, ll }'
+                pw=$w; pt=$t; pi=$i; piw=$iw; pso=$so; pst=$st; prx=$rx; ptx=$tx; pdr=$dr; pdw=$dw; prt=$rt
+              done

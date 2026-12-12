@@ -9,7 +9,8 @@ set -uo pipefail
 kubectl(){ command kubectl --context mall-apne2-mgmt "$@"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUT="$(dirname "$SCRIPT_DIR")/results/node-sampler"
+OUT="${OUT:-$(dirname "$SCRIPT_DIR")/results/node-sampler}"
+SAMPLER_APP="${SAMPLER_APP:-node-sampler}"   # 다른 샘플러 DaemonSet(예: kafka-diag-sampler)도 같은 방식으로 수집
 INTERVAL="${INTERVAL:-30}"
 mkdir -p "$OUT"
 declare -A HEADER_DONE=()
@@ -27,6 +28,6 @@ while true; do
       HEADER_DONE[$node]="$f"
     fi
     kubectl logs -n benchmark "$pod" --since="$((INTERVAL + 15))s" 2>/dev/null >> "${HEADER_DONE[$node]}"
-  done < <(kubectl get pods -n benchmark -l app=node-sampler -o jsonpath='{range .items[*]}{.metadata.name} {.spec.nodeName}{"\n"}{end}' 2>/dev/null)
+  done < <(kubectl get pods -n benchmark -l app="$SAMPLER_APP" -o jsonpath='{range .items[*]}{.metadata.name} {.spec.nodeName}{"\n"}{end}' 2>/dev/null)
   sleep "$INTERVAL"
 done

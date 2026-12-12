@@ -1,0 +1,119 @@
+# pgbench 클라이언트 (OLTP 원격 벤치마크) — benchmark-client 노드풀(c6in.2xlarge, 8 vCPU)에서 서버와 같은 AZ.
+# placeholder(실행기 generate-cache-remote-benchmark.sh가 치환): JOB_NAME / SERVICE_NAME / SERVER_APP_LABEL /
+#   INSTANCE_SAFE / ${INSTANCE_TYPE} / RUN_NUM
+# 흐름: (최초 회차) pgbench -i -s 100 → 회차마다 select-only 워밍업 30s → 측정 3종 각 60s
+#   SELECT  : -S (읽기 전용, 기본키 조회)
+#   ASYNC   : TPC-B 유사 쓰기, synchronous_commit=off (커밋이 WAL fsync를 기다리지 않음 → CPU 경로)
+#   SYNC    : TPC-B 유사 쓰기, synchronous_commit=on (커밋마다 WAL fsync → EBS gp3 지연이 상한)
+# 공통: -c 32 -j PGB_THREADS -M prepared -P 10. CPU 요청 6 = 노드 단독 점유(클라이언트 병목 확인용 CLIENT_CPU_PCT 출력).
+# 로그 계약: INSTANCE / RUN / CLIENT_NODE / RUN_START / SERVER_VERSION / SCALE / INIT_SEC(최초만) /
+#   <T>_TPS / <T>_LAT_MS / <T>_LAT_SD_MS / <T>_FAILED / <T>_CLIENT_CPU_PCT (T = SELECT|ASYNC|SYNC, 실패 시 FAILED:<rc>) /
+#   DB_SIZE_MB / RUN_END / "Benchmark Complete"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: JOB_NAME
+  namespace: benchmark
+  labels:
+    benchmark: postgres-remote-bench
+    instance-type: "${INSTANCE_TYPE}"
+spec:
+  ttlSecondsAfterFinished: 14400
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        benchmark: postgres-remote-bench
+        instance-type: "${INSTANCE_TYPE}"
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        node-type: benchmark-client
+      tolerations:
+        - key: "benchmark-client"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: SERVER_APP_LABEL
+                  instance-type: "${INSTANCE_TYPE}"
+              topologyKey: "topology.kubernetes.io/zone"
+      initContainers:
+        - name: wait-for-server
+          image: public.ecr.aws/docker/library/postgres:18.6-bookworm
+          command:
+            - /bin/sh
+            - -c
+            - |
+              until pg_isready -h SERVICE_NAME -U postgres -q; do echo "Waiting for server..."; sleep 2; done
+              echo "Server ready"
+      containers:
+        - name: benchmark
+          image: public.ecr.aws/docker/library/postgres:18.6-bookworm
+          env:
+            - name: CLIENT_NODE
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: PGHOST
+              value: SERVICE_NAME
+            - name: PGUSER
+              value: postgres
+          resources:
+            requests:
+              cpu: "6"
+              memory: "2Gi"
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -uo pipefail
+              SCALE=100; CLIENTS=32; PGB_THREADS=6; DUR=60
+              echo "INSTANCE: ${INSTANCE_TYPE}"
+              echo "RUN: RUN_NUM"
+              echo "CLIENT_NODE: ${CLIENT_NODE}"
+              echo "RUN_START: $(date +%s)"
+              echo "SERVER_VERSION: $(psql -Atc 'show server_version')"
+              echo "SCALE: ${SCALE}  CLIENTS: ${CLIENTS}  THREADS: ${PGB_THREADS}  DURATION: ${DUR}"
+
+              have=$(psql -Atc "select count(*) from pgbench_branches" 2>/dev/null || echo 0)
+              if [ "$have" != "$SCALE" ]; then
+                t0=$(date +%s.%N)
+                pgbench -i -s "$SCALE" -q > /tmp/init.log 2>&1 || { echo "INIT: FAILED:$?"; tail -5 /tmp/init.log; }
+                echo "INIT_SEC: $(awk -v a="$(date +%s.%N)" -v b="$t0" 'BEGIN{printf "%.1f", a-b}')"
+                psql -qc "vacuum analyze" >/dev/null
+              fi
+
+              cpu(){ awk '/^cpu /{t=0; for(i=2;i<=NF;i++) t+=$i; print t, $5+$6}' /proc/stat; }
+              run(){ # <tag> <pgbench args...>
+                local tag=$1; shift
+                local a b out rc
+                read -r a ai < <(cpu)
+                out=$(pgbench -c "$CLIENTS" -j "$PGB_THREADS" -M prepared -T "$DUR" -P 10 "$@" 2>&1); rc=$?
+                read -r b bi < <(cpu)
+                echo "--- ${tag} ---"; echo "$out" | grep -E '^progress:' | sed "s/^/${tag}_/"
+                if [ $rc -ne 0 ] || ! echo "$out" | grep -q '^tps = '; then
+                  for k in TPS LAT_MS LAT_SD_MS FAILED; do echo "${tag}_${k}: FAILED:${rc}"; done
+                  echo "$out" | tail -5; return
+                fi
+                echo "${tag}_TPS: $(echo "$out" | awk '/^tps = /{print $3}' | tail -1)"
+                echo "${tag}_LAT_MS: $(echo "$out" | awk '/^latency average = /{print $4}')"
+                echo "${tag}_LAT_SD_MS: $(echo "$out" | awk '/^latency stddev = /{print $4}')"
+                echo "${tag}_FAILED: $(echo "$out" | awk '/^number of failed transactions:/{print $5}')"
+                echo "${tag}_CLIENT_CPU_PCT: $(awk -v dt=$((b-a)) -v di=$((bi-ai)) 'BEGIN{ if (dt>0) printf "%.1f", (1-di/dt)*100; else print "NA" }')"
+              }
+
+              pgbench -c "$CLIENTS" -j "$PGB_THREADS" -M prepared -T 30 -S > /dev/null 2>&1 || true
+              echo "Warmup complete"
+              run SELECT -S
+              PGOPTIONS='-c synchronous_commit=off' run ASYNC
+              run SYNC
+
+              echo "DB_SIZE_MB: $(psql -Atc "select pg_database_size(current_database())/1048576")"
+              echo "RUN_END: $(date +%s)"
+              echo "===== Benchmark Complete ====="

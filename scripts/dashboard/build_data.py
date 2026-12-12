@@ -27,6 +27,7 @@ EXPECTED_COVERAGE = {
     "valkey-io4": 54,
     "web": 54,
     "springboot-memory": 24,  # C·M·R 6~9세대 기본형+flex(d/n 제외)
+    "postgres": 56,
 }
 
 
@@ -37,6 +38,7 @@ CATEGORY = {
     "redis": "인메모리 캐시", "valkey": "인메모리 캐시", "redis-io4": "인메모리 캐시", "valkey-io4": "인메모리 캐시",
     "springboot": "웹 프레임워크(런타임)", "web": "웹 프레임워크(런타임)", "springboot-memory": "웹 프레임워크(메모리 압박)",
     "elasticsearch": "검색·분석", "clickhouse": "검색·분석", "kafka": "스트리밍",
+    "postgres": "데이터베이스(OLTP)",
 }
 
 
@@ -74,6 +76,7 @@ def main():
         "springboot", "valkey", "redis-io4", "valkey-io4",
         "web",  # 측정 중인 스택은 parsers/web.py가 자동 제외(pending_stacks)
         "springboot-memory",
+        "postgres",
     ]
     for name in targets:
         build_benchmark(name)

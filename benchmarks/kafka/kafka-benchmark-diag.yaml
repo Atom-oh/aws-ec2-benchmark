@@ -1,0 +1,167 @@
+# Kafka 베이스라인 진단 클라이언트 Job — kafka-benchmark.yaml(베이스라인)과 같은 produce(1KB × 500만, acks=all
+# linger.ms=10 batch.size=131072, 파티션 4)에 진단만 더함. 고지연 원인 파일럿(2026-12) 전용, 대시보드 파서 미참조.
+#
+# placeholder: INSTANCE_SAFE / INSTANCE_TYPE / RUN_NUMBER / KAFKA_VERSION + DIAG_VARIANT(잡 이름 접미사) /
+#              DIAG_TPUT(--throughput, -1=무제한) / DIAG_PROPS(추가 producer 설정, 빈 값 가능)
+# 추가 출력: VARIANT / CLIENT_NODE / RUN_START / RUN_END / THROUGHPUT_ARG / EXTRA_PROPS / PM_<producer 지표>
+#   (--print-metrics: record-queue-time-avg = 버퍼 대기, request-latency-avg = 브로커 왕복 — 둘을 나눠 본다)
+# consume 단계는 생략(진단 대상은 produce 경로).
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-diag-INSTANCE_SAFE-DIAG_VARIANT-runRUN_NUMBER
+  namespace: benchmark
+  labels:
+    benchmark: kafka-diag
+    instance-type: "INSTANCE_TYPE"
+spec:
+  ttlSecondsAfterFinished: 7200
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        benchmark: kafka-diag
+        instance-type: "INSTANCE_TYPE"
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        node-type: benchmark-client
+      tolerations:
+        - key: "benchmark-client"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: kafka-server
+                  instance-type: "INSTANCE_TYPE"
+              topologyKey: "topology.kubernetes.io/zone"
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - key: benchmark
+                    operator: Exists
+              topologyKey: "kubernetes.io/hostname"
+      initContainers:
+        - name: wait-for-kafka
+          image: apache/kafka:KAFKA_VERSION
+          command:
+            - /bin/bash
+            - -c
+            - |
+              export PATH="/opt/kafka/bin:${PATH}"
+              BOOTSTRAP="kafka-server-INSTANCE_SAFE.benchmark.svc.cluster.local:9092"
+              for i in $(seq 1 120); do
+                kafka-broker-api-versions.sh --bootstrap-server "${BOOTSTRAP}" >/dev/null 2>&1 && exit 0
+                echo "Waiting for Kafka broker..."
+                sleep 2
+              done
+              echo "ERROR: kafka broker not ready after 240s"
+              exit 1
+      containers:
+        - name: benchmark
+          image: apache/kafka:KAFKA_VERSION
+          env:
+            - name: CLIENT_NODE
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          resources:
+            requests:
+              cpu: "4"
+              memory: "4Gi"
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -uo pipefail
+              export PATH="/opt/kafka/bin:${PATH}"
+              INSTANCE="INSTANCE_TYPE"
+              RUN="RUN_NUMBER"
+              BOOTSTRAP="kafka-server-INSTANCE_SAFE.benchmark.svc.cluster.local:9092"
+              TOPIC="diag-DIAG_VARIANT-r${RUN}"
+              RECORDS=5000000
+              RECORD_SIZE=1024
+
+              echo "INSTANCE: ${INSTANCE}"
+              echo "SERVER_VERSION: $(kafka-topics.sh --version 2>/dev/null | head -1)"
+              echo "RUN: ${RUN}"
+              echo "VARIANT: DIAG_VARIANT"
+              echo "CLIENT_NODE: ${CLIENT_NODE}"
+              echo "THROUGHPUT_ARG: DIAG_TPUT"
+              echo "EXTRA_PROPS: DIAG_PROPS"
+              echo "RUN_START: $(date +%s)"
+              # 브로커까지 TCP 연결 시간(≈ 1 RTT) 30회 — bash 내장 /dev/tcp + $EPOCHREALTIME(포크 없음)
+              BIP=$(getent hosts "${BOOTSTRAP%:*}" | awk '{print $1}')
+              if [ -n "${EPOCHREALTIME:-}" ] && [ -n "$BIP" ]; then
+                for i in $(seq 1 30); do
+                  s=$EPOCHREALTIME; exec 3<>"/dev/tcp/${BIP}/9092" && exec 3>&-; e=$EPOCHREALTIME
+                  awk -v a="$e" -v b="$s" 'BEGIN{printf "%d\n", (a-b)*1000000}'
+                done | sort -n | awk '{a[NR]=$1} END{print "CONNECT_RTT_US_MIN: " a[1]; print "CONNECT_RTT_US_MED: " a[int((NR+1)/2)]}'
+              else
+                echo "CONNECT_RTT_US_MIN: NA"; echo "CONNECT_RTT_US_MED: NA"
+              fi
+
+              fail_all() {
+                # $1 = rc
+                echo "PRODUCE_RECORDS_PER_SEC: FAILED:$1"
+                echo "PRODUCE_MB_PER_SEC: FAILED:$1"
+                echo "PRODUCE_LAT_AVG_MS: FAILED:$1"
+                echo "PRODUCE_LAT_P50_MS: FAILED:$1"
+                echo "PRODUCE_LAT_P95_MS: FAILED:$1"
+                echo "PRODUCE_LAT_P99_MS: FAILED:$1"
+                echo "PRODUCE_LAT_P999_MS: FAILED:$1"
+                echo "CONSUME_MB_PER_SEC: SKIPPED"
+                echo "CONSUME_RECORDS_PER_SEC: SKIPPED"
+              }
+
+              if ! kafka-topics.sh --bootstrap-server "${BOOTSTRAP}" --create \
+                  --topic "${TOPIC}" --partitions 4 --replication-factor 1 >/tmp/topic.log 2>&1; then
+                fail_all 1
+                echo "===== Complete: ${INSTANCE} run ${RUN} (topic create failed) ====="
+                exit 0
+              fi
+
+              PRODUCE_OUT=$(kafka-producer-perf-test.sh \
+                --topic "${TOPIC}" --num-records "${RECORDS}" --record-size "${RECORD_SIZE}" \
+                --throughput DIAG_TPUT --print-metrics \
+                --producer-props bootstrap.servers="${BOOTSTRAP}" acks=all linger.ms=10 batch.size=131072 DIAG_PROPS \
+                2>&1)
+              PRODUCE_RC=$?
+              echo "${PRODUCE_OUT}" > /tmp/produce.log
+              SUMMARY=$(echo "${PRODUCE_OUT}" | grep "records sent" | tail -1)
+
+              if [ "${PRODUCE_RC}" -ne 0 ] || [ -z "${SUMMARY}" ]; then
+                fail_all "${PRODUCE_RC}"
+                kafka-topics.sh --bootstrap-server "${BOOTSTRAP}" --delete --topic "${TOPIC}" >/dev/null 2>&1 || true
+                echo "===== Complete: ${INSTANCE} run ${RUN} (produce failed) ====="
+                exit 0
+              fi
+
+              # 예: "5000000 records sent, 205761.3 records/sec (200.94 MB/sec), 12.34 ms avg latency,
+              #      425.00 ms max latency, 3 ms 50th, 27 ms 95th, 87 ms 99th, 340 ms 99.9th."
+              echo "PRODUCE_RECORDS_PER_SEC: $(echo "${SUMMARY}" | grep -oE '[0-9.]+ records/sec' | awk '{print $1}')"
+              echo "PRODUCE_MB_PER_SEC: $(echo "${SUMMARY}" | grep -oE '\([0-9.]+ MB/sec\)' | tr -d '()' | awk '{print $1}')"
+              echo "PRODUCE_LAT_AVG_MS: $(echo "${SUMMARY}" | grep -oE '[0-9.]+ ms avg latency' | awk '{print $1}')"
+              echo "PRODUCE_LAT_P50_MS: $(echo "${SUMMARY}" | grep -oE '[0-9.]+ ms 50th' | awk '{print $1}')"
+              echo "PRODUCE_LAT_P95_MS: $(echo "${SUMMARY}" | grep -oE '[0-9.]+ ms 95th' | awk '{print $1}')"
+              echo "PRODUCE_LAT_P99_MS: $(echo "${SUMMARY}" | grep -oE '[0-9.]+ ms 99th' | awk '{print $1}')"
+              echo "PRODUCE_LAT_P999_MS: $(echo "${SUMMARY}" | grep -oE '[0-9.]+ ms 99\.9th' | awk '{print $1}')"
+
+              # producer 지표: "producer-metrics:record-queue-time-avg:{client-id=...} : 123.456"
+              for m in record-queue-time-avg record-queue-time-max request-latency-avg request-latency-max \
+                       batch-size-avg records-per-request-avg request-rate outgoing-byte-rate \
+                       bufferpool-wait-time-ns-total bufferpool-wait-ratio buffer-available-bytes \
+                       produce-throttle-time-avg requests-in-flight io-wait-ratio io-ratio select-rate; do
+                v=$(echo "${PRODUCE_OUT}" | grep -E "^producer-metrics:${m}:" | head -1 | awk -F' : ' '{gsub(/ /,"",$2); print $2}')
+                echo "PM_${m}: ${v:-NA}"
+              done
+              echo "RUN_END: $(date +%s)"
+              kafka-topics.sh --bootstrap-server "${BOOTSTRAP}" --delete --topic "${TOPIC}" >/dev/null 2>&1 || true
+              echo "===== Complete: ${INSTANCE} run ${RUN} ====="
+              exit 0

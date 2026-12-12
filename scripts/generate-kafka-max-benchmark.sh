@@ -12,14 +12,14 @@ kubectl(){ command kubectl --context mall-apne2-mgmt "$@"; }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE_DIR="$(dirname "$SCRIPT_DIR")"
 NAME="kafka"
-RESULTS_DIR="$BASE_DIR/results/kafka-max"
+RESULTS_DIR="${RESULTS_DIR:-$BASE_DIR/results/kafka-max}"   # 같은 세션 재측정은 다른 폴더로(파서 미참조)
 BENCHMARK_DIR="$BASE_DIR/benchmarks/$NAME"
 SERVER_TEMPLATE="$BENCHMARK_DIR/kafka-server.yaml"
 CLIENT_TEMPLATE="$BENCHMARK_DIR/kafka-benchmark-max.yaml"
 INSTANCE_FILE="$BASE_DIR/config/instances-4vcpu.txt"
 NAMESPACE="benchmark"
-CODECS=(uncompressed lz4 zstd)
-RUNS=5
+read -ra CODECS <<< "${CODECS:-uncompressed lz4 zstd}"
+RUNS="${RUNS:-5}"
 JOB_TIMEOUT=1200
 SCHED_WAIT=300
 KAFKA_VERSION="3.9.1"
@@ -30,7 +30,8 @@ log(){ echo -e "[$(date '+%H:%M:%S')] $*"; }
 
 get_arch(){ local a; a=$(awk -v i="$1" '$1==i{print $2}' "$INSTANCE_FILE"); [ "$a" = arm64 ] && echo arm64 || echo amd64; }
 
-mapfile -t INSTANCES < <(grep -vE '^\s*#|^\s*$' "$INSTANCE_FILE" | awk '{print $1}')
+if [ -n "${INSTANCES_OVERRIDE:-}" ]; then read -ra INSTANCES <<< "$INSTANCES_OVERRIDE"
+else mapfile -t INSTANCES < <(grep -vE '^\s*#|^\s*$' "$INSTANCE_FILE" | awk '{print $1}'); fi
 log "인스턴스 ${#INSTANCES[@]}개 x 시나리오 ${#CODECS[@]}개 x run ${RUNS}회"
 
 kubectl apply -f "$BENCHMARK_DIR/kafka-storageclass.yaml" >/dev/null 2>&1
@@ -72,6 +73,7 @@ run_instance(){
     return
   fi
   kubectl wait --for=condition=available "deployment/kafka-server-${safe}" -n "$NAMESPACE" --timeout=300s >/dev/null 2>&1
+  local snode; snode=$(kubectl get pods -n "$NAMESPACE" -l "app=kafka-server,instance-type=${instance}" -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null)
 
   for codec in "${CODECS[@]}"; do
     for RUN in $(seq 1 "$RUNS"); do
@@ -86,7 +88,7 @@ run_instance(){
 
       if kubectl wait --for=condition=complete "job/$job" -n "$NAMESPACE" --timeout="${JOB_TIMEOUT}s" >/dev/null 2>&1; then
         local pod; pod=$(find_pod "$job")
-        if [ -n "$pod" ] && kubectl logs -n "$NAMESPACE" "$pod" > "$lf" 2>/dev/null && [ -s "$lf" ]; then
+        if [ -n "$pod" ] && { echo "SERVER_NODE: ${snode}"; kubectl logs -n "$NAMESPACE" "$pod" 2>/dev/null; } > "$lf" && grep -q PRODUCE "$lf"; then
           log "${GREEN}수집${NC}: $instance $codec run$RUN"
         else
           log "${RED}실패(로그 수집 불가, pod=${pod:-없음})${NC}: $instance $codec run$RUN"
