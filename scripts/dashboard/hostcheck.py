@@ -121,7 +121,7 @@ def build(name, data):
         return None
     # 인스턴스별 호스트 편차 = 라운드 중앙값의 max/min − 1
     spread = {}
-    for n in {n for d in by_round.values() for n in d}:
+    for n in sorted({n for d in by_round.values() for n in d}):  # set 순회 순서가 빌드마다 달라 정렬
         meds = [analysis.summarize(by_round[r][n])["value"] for r in rounds if len(by_round[r].get(n, [])) >= MIN_RUNS]
         if len(meds) > 1:
             spread[n] = {"rounds": len(meds), "spread_pct": round((max(meds) / min(meds) - 1) * 100, 1)}
