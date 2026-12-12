@@ -105,6 +105,9 @@ spec:
               command: ["pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
             initialDelaySeconds: 5
             periodSeconds: 5
+            # 부하 중 CPU 포화로 pg_isready가 기본 1초를 넘기면 Service 엔드포인트에서 빠져 새 연결이 거부된다(2026-12 진단에서 실제 발생).
+            timeoutSeconds: 10
+            failureThreshold: 120
       volumes:
         - name: data
           persistentVolumeClaim:

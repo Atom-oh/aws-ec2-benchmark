@@ -5526,6 +5526,19 @@
       }
     },
     {
+      "name": "r8g.xlarge",
+      "arch": "graviton",
+      "current": 79032.31,
+      "other": 68372.66,
+      "change": -0.1349,
+      "source": "2026-12 재측정",
+      "same_config": true,
+      "other_profile": "C2 전용 (동일 설정)",
+      "rounds": {
+        "roundA": 68372.66
+      }
+    },
+    {
       "name": "m8i.xlarge",
       "arch": "intel",
       "current": 83390.09,
@@ -5538,6 +5551,19 @@
         "roundA": 80966.74,
         "roundB": 81835.91,
         "roundC": 82286.69
+      }
+    },
+    {
+      "name": "r8i.xlarge",
+      "arch": "intel",
+      "current": 85241.32,
+      "other": 81513.67,
+      "change": -0.0437,
+      "source": "2026-12 재측정",
+      "same_config": true,
+      "other_profile": "C2 전용 (동일 설정)",
+      "rounds": {
+        "roundA": 81513.67
       }
     }
   ],
@@ -12557,6 +12583,34 @@
           71326.02,
           70988.85
         ]
+      },
+      "r8g.xlarge": {
+        "value": 68372.66,
+        "cv": 0.31,
+        "n": 5,
+        "min": 68038.72,
+        "max": 68684.08,
+        "runs": [
+          68684.08,
+          68372.66,
+          68038.72,
+          68251.11,
+          68388.2
+        ]
+      },
+      "r8i.xlarge": {
+        "value": 81513.67,
+        "cv": 0.76,
+        "n": 5,
+        "min": 81055.05,
+        "max": 82726.68,
+        "runs": [
+          82726.68,
+          81513.67,
+          81796.98,
+          81055.05,
+          81059.02
+        ]
       }
     },
     "hosts": {
@@ -12567,7 +12621,9 @@
       "c9g.xlarge": 3,
       "m8i.xlarge": 3,
       "m9g.xlarge": 3,
-      "m8g.xlarge": 3
+      "m8g.xlarge": 3,
+      "r8g.xlarge": 1,
+      "r8i.xlarge": 1
     },
     "pairs": [
       {
@@ -12623,6 +12679,15 @@
         "ppd": 1.5629,
         "verdict": null,
         "perf_verdict": null
+      },
+      {
+        "left": "r8g.xlarge",
+        "right": "r8i.xlarge",
+        "perf": 0.8388,
+        "price": 0.8478,
+        "ppd": 0.9894,
+        "verdict": "비슷",
+        "perf_verdict": "Intel 우위"
       }
     ]
   },
@@ -12819,5 +12884,167 @@
         "runs": 5
       }
     ]
+  },
+  "hostcheck": {
+    "metric": "throughput",
+    "label": "최대 처리량",
+    "rounds": [
+      "A",
+      "B",
+      "C",
+      "스레드 실험"
+    ],
+    "pairs": [
+      {
+        "left": "c8g.xlarge",
+        "right": "c8i.xlarge",
+        "rounds": [
+          {
+            "round": "A",
+            "ppd": 0.9355,
+            "perf": 0.7943,
+            "verdict": "Intel 우위",
+            "left_cv": 0.29,
+            "right_cv": 0.25
+          },
+          {
+            "round": "B",
+            "ppd": 1.0627,
+            "perf": 0.9023,
+            "verdict": "Graviton 우위",
+            "left_cv": 0.41,
+            "right_cv": 0.52
+          },
+          {
+            "round": "스레드 실험",
+            "ppd": 0.9707,
+            "perf": 0.8242,
+            "verdict": "비슷",
+            "left_cv": 0.18,
+            "right_cv": 0.2
+          }
+        ],
+        "ppd_min": 0.9355,
+        "ppd_max": 1.0627,
+        "pooled": {
+          "ppd": 0.9673,
+          "perf": 0.8213,
+          "verdict": "비슷",
+          "n": 13
+        },
+        "canonical": {
+          "ppd": 1.0834,
+          "verdict": "Graviton 우위"
+        },
+        "round_verdicts_agree": false,
+        "canonical_in_range": false
+      },
+      {
+        "left": "m8g.xlarge",
+        "right": "m8i.xlarge",
+        "rounds": [
+          {
+            "round": "A",
+            "ppd": 0.9924,
+            "perf": 0.8435,
+            "verdict": "비슷",
+            "left_cv": 0.77,
+            "right_cv": 1.46
+          },
+          {
+            "round": "B",
+            "ppd": 0.9762,
+            "perf": 0.8297,
+            "verdict": "비슷",
+            "left_cv": 0.54,
+            "right_cv": 0.55
+          },
+          {
+            "round": "C",
+            "ppd": 1.0175,
+            "perf": 0.8649,
+            "verdict": "비슷",
+            "left_cv": 0.26,
+            "right_cv": 0.53
+          }
+        ],
+        "ppd_min": 0.9762,
+        "ppd_max": 1.0175,
+        "pooled": {
+          "ppd": 0.9821,
+          "perf": 0.8347,
+          "verdict": "비슷",
+          "n": 15
+        },
+        "canonical": {
+          "ppd": 1.0188,
+          "verdict": "비슷"
+        },
+        "round_verdicts_agree": true,
+        "canonical_in_range": false
+      },
+      {
+        "left": "r8g.xlarge",
+        "right": "r8i.xlarge",
+        "rounds": [
+          {
+            "round": "A",
+            "ppd": 0.9894,
+            "perf": 0.8388,
+            "verdict": "비슷",
+            "left_cv": 0.31,
+            "right_cv": 0.76
+          }
+        ],
+        "ppd_min": 0.9894,
+        "ppd_max": 0.9894,
+        "pooled": {
+          "ppd": 0.9894,
+          "perf": 0.8388,
+          "verdict": "비슷",
+          "n": 5
+        },
+        "canonical": {
+          "ppd": 1.0937,
+          "verdict": "Graviton 우위"
+        },
+        "round_verdicts_agree": true,
+        "canonical_in_range": false
+      }
+    ],
+    "host_spread": {
+      "m9g.xlarge": {
+        "rounds": 3,
+        "spread_pct": 1.5
+      },
+      "c8g.xlarge": {
+        "rounds": 3,
+        "spread_pct": 4.1
+      },
+      "m8i.xlarge": {
+        "rounds": 3,
+        "spread_pct": 1.6
+      },
+      "c7i.xlarge": {
+        "rounds": 2,
+        "spread_pct": 1.5
+      },
+      "m8g.xlarge": {
+        "rounds": 3,
+        "spread_pct": 4.8
+      },
+      "c9g.xlarge": {
+        "rounds": 3,
+        "spread_pct": 0.7
+      },
+      "c7i-flex.xlarge": {
+        "rounds": 2,
+        "spread_pct": 5.2
+      },
+      "c8i.xlarge": {
+        "rounds": 3,
+        "spread_pct": 10.3
+      }
+    }
   }
 }
