@@ -42,13 +42,23 @@ EKS EC2 Node Benchmark - 다양한 EC2 인스턴스 타입(5세대~8세대, 54�
   부하 벤치마크 서버의 readiness probe는 항상 넉넉하게 둘 것.
 - 결과(2026-12-12, 56×5 = 280회, 실패 트랜잭션 0, 지표 = TPC-B 비동기 커밋 회차 중앙값): 최고 m9g 17,148 TPS, 최저 r5a 3,724.
   Graviton ÷ Intel 가격 대비 성능 — 6세대 c 0.93·m 0.91·r 0.84, 7세대 c 0.66·m 0.78·r 0.59(Graviton3가 Graviton2와 거의 같은 TPS),
-  8세대 c 0.95·m 0.94·r 1.04, Graviton5 c9g/c8i 1.13·m9g/m8i 1.28. 즉 Graviton5 전까지는 Intel 우위(다른 벤치마크와 반대 방향 — 원인 미조사).
+  8세대 c 0.95·m 0.94·r 1.04, Graviton5 c9g/c8i 1.13·m9g/m8i 1.28. 즉 Graviton5 전까지는 Intel 우위(다른 벤치마크와 반대 방향 — 원인 미조사. 참고: 원격 읽기 전용 트랜잭션당 커널+인터럽트 시간 c8g 0.0254ms·c7i 0.0199ms,
+  반면 stress-ng 문맥 전환 처리량은 매 세대 Graviton이 높음 — c6g 1.13M/c6i 0.94M, c8g 1.89M/c8i 1.60M).
   포화 점검(`envelope.placement`, PostgreSQL 탭 '모든 인스턴스를 같은 조건에서 쟀을까요?'): 비동기 커밋 서버 CPU < 95%는 280회 중 13회
   (최저 89.6%, 전부 단일 연결 지연 ≥0.43ms 먼 배치 — c9g·c8i·r8i·c7i-flex), 동기 커밋은 84회(최저 70%) — 빠른 인스턴스에서 WAL fsync 지연이
   상한이라 동기 커밋은 프로세서 지표가 아니다. 본측정 단일 연결 지연은 ~0.08 / ~0.25 / ~0.45ms(+2b c7i-flex ~0.6) 세 무리 이상.
-  **CPU가 포화돼도 같은 프로세서끼리 TPS가 최대 25% 벌어진다**(Graviton3 r7g 6,715 ~ c7gd 8,419 — 가까운 배치 무리가 10% 높음, Graviton2
+  **CPU가 포화돼도 같은 프로세서끼리 TPS가 최대 25% 벌어진다**(Graviton3 r7g 6,715 ~ c7gd 8,419 — 가까운 배치 무리가 10% 높았으나 같은 세션 재측정에선 c7gd/c7g 라운드별 1.05/1.05 — 절반으로 줄었지만 c7gd가 두 라운드 모두 가까운 배치라 배치와 d 변형은 미분리, Graviton2
   r6gd·Ice Lake m6in은 같은 배치 안 호스트 편차). analysis.py 같은 프로세서 검사는 C/M/R·flex 짝만 보므로 d/n 변형은 잡히지 않는다.
   GNR flex 우위(c8i-flex/c8i 1.15 등)도 flex가 가까운 배치(0.25ms), 표준이 먼 배치(0.45ms)라 배치 효과와 구분되지 않는다.
+- **Graviton3 진단(2026-12-12, `scripts/postgres-g3-diag.sh` + `postgres-benchmark-g3diag.yaml`, c6g·c7g·c7gd·c8g·c6i·c7i × 라운드 A/B × 3회
+  = 36회, 실패 0, `results/postgres-g3diag/`)**: 같은 세션에선 c7g/c6g 원격 TPC-B 라운드별 1.10/1.17(합쳐서 1.15), 본측정 c7gd/c6g도 1.15 —
+  본측정 1.04는 두 인스턴스 모두의 호스트·세션 편차가 섞인 값(c6g는 본측정 7,339 → 재측정 ~7,000으로 내려감; m7g/m6g 1.06·r7g/r6g 0.98도 낮았다). 그래도 Redis 1.49·Valkey 1.42·Nginx 1.34보다 작은 이유: 서버 CPU의 ~53%가 커널(sys)+네트워크 인터럽트이고,
+  트랜잭션당 커널 시간이 Graviton3에서 1.14배(인터럽트 1.05배)만 준다(Graviton4÷3은 1.47·1.54배). 네트워크를 뺀 서버 안 pgbench(4 클라이언트,
+  유닉스 소켓)에서도 Graviton3는 사용자 영역(PostgreSQL+pgbench) 1.62배 빠른데 트랜잭션당 커널 시간은 0.98배로 줄지 않는다(커널 안 어느 부분인지 —
+  문맥 전환 등 — 는 가설).
+  stress-ng switch(문맥 전환) c7g/c6g도 C/M/R 모두 1.16~1.17(c8g/c7g 1.43~1.46). 커널 6.18·4KB 페이지·휴즈 페이지 off·Spectre v2 "CSV2, BHB"는
+  세 Graviton 세대가 같았다. 마이크로아키텍처 원인은 미확인. 탭 'Graviton3는 왜…' 절(`envelope.g3diag`).
+  템플릿 함정: Kubernetes가 command 안의 `$$`를 `$`로 줄여 PL/pgSQL `$$` 인용이 깨진다 → `$f$` 태그 사용.
 - 8세대 짝 호스트 3대 재측정(2026-12-12, 6종 × 라운드 A/B/C × 5회 = 90회, 실패 0, `results/hostcheck/postgres/`): 3호스트 종합 c 0.95→**0.91**(세 라운드 모두 Intel 우위), m 0.94→**0.97(비슷)**(라운드 A만 m8i가 가까운 호스트 0.25ms에 붙어 CPU 99.7%·15,259 TPS·0.87, '비슷'이 나온 B/C는 m8i가 먼 호스트에서 CPU 93~98%로 덜 포화된 라운드 — 포화 기준이면 Intel 우위 쪽), r 1.04→1.00(모두 비슷). 같은 먼 배치(~0.45ms)에서 Graviton4는 서버 CPU 97~99.7%로 포화되지만 Intel 8세대(c8i·r8i·m8i B/C)는 86~98%에 머문다 — 64 클라이언트도 Intel을 완전히 포화시키지 못하므로 Intel 값은 하한에 가깝다(Intel 우위 방향은 유지).
 
 ### 같은 클라이언트↔서버 호스트 배치 효과(일반화)
@@ -339,6 +349,7 @@ docker/springboot-petclinic/Dockerfile   # full PetClinic app
 | Kafka (램프업, Phase 3) | 54/54 | **54/54** | 1회(8단계) | `kafka-server.yaml` + `kafka-benchmark-ramp.yaml` | `results/kafka-ramp/<instance>/run1.log` |
 | Kafka 베이스라인 (소켓 버퍼 자동 조정) | 56/56 | 56/56 | 5회 | `SOCKET_AUTOTUNE=1 generate-kafka-benchmark.sh` | `results/kafka-autobuf/<instance>/run<N>.log` |
 | PostgreSQL OLTP (pgbench) | 56/56 | 56/56 | 5회 | `benchmarks/postgres/postgres-{server,benchmark}-remote.yaml` | `results/postgres-remote/<instance>/run<N>.log` |
+| PostgreSQL Graviton3 진단 | 6종 | 탭 절 | 2라운드×3회 | `postgres-benchmark-g3diag.yaml` | `results/postgres-g3diag/round<X>/<instance>/run<N>.log` |
 
 ### 알려진 결과 문제
 - ~~**c7i-flex.xlarge 프로비저닝 불가**~~: mall-apne2-mgmt 클러스터 서브넷이 ap-northeast-2a/2c에만 존재해 2b/2d 전용인

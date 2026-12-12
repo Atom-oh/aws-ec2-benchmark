@@ -89,6 +89,98 @@ def placement(runs_by_inst):
             "bands": [{"lt": lim if lim != float("inf") else None, "name": n} for lim, n in PING_BANDS]}
 
 
+# Graviton3 진단(2026-12-12, scripts/postgres-g3-diag.sh): 본측정 c7g/c6g가 1.04배뿐인 원인을 좁힌다.
+# 테스트마다 한 경로씩 뺀다 — 원격(본측정 조건) → 서버 안 유닉스 소켓(네트워크 없음) → 왕복·문맥 전환이 거의 없는 서버 연산.
+G3_TESTS = [("SELECT", "원격 읽기 전용 · 64"), ("ASYNC", "원격 TPC-B 비동기 · 64"),
+            ("LOCAL_S64", "서버 안 읽기 전용 · 64"), ("LOCAL_S4", "서버 안 읽기 전용 · 4"),
+            ("LOCAL_ASYNC64", "서버 안 TPC-B 비동기 · 64"),
+            ("SEQSCAN", "순차 스캔 집계 · 4 세션"), ("PLPGSQL", "PL/pgSQL 루프 · 4 세션")]
+G3_CPU_TAGS = ["SELECT", "ASYNC", "LOCAL_S4"]  # 트랜잭션당 CPU 시간을 범주별로 비교할 테스트
+G3_PAIRS = [("c7g.xlarge", "c6g.xlarge", "Graviton3 ÷ Graviton2"), ("c7gd.xlarge", "c6g.xlarge", "Graviton3(d) ÷ Graviton2"),
+            ("c8g.xlarge", "c7g.xlarge", "Graviton4 ÷ Graviton3"), ("c7i.xlarge", "c6i.xlarge", "Intel 7세대 ÷ 6세대")]
+SWITCH_FAMILY_PAIRS = [("{f}7g", "{f}6g"), ("{f}8g", "{f}7g"), ("{f}7i", "{f}6i")]
+
+
+def _stressng_switch(name):
+    """stress-ng switch(파이프 문맥 전환) bogo ops/s 회차 중앙값 — 같은 인스턴스의 커널 문맥 전환 속도."""
+    v = []
+    for lp in sorted((RESULTS_DIR / "stress-ng" / name).glob("run*.log")):
+        m = re.search(r"\] switch\s+\d+\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+([\d.]+)", lp.read_text(errors="replace"))
+        if m:
+            v.append(float(m.group(1)))
+    return statistics.median(v) if v else None
+
+
+def g3diag():
+    base = RESULTS_DIR / "postgres-g3diag"
+    if not base.is_dir():
+        return None
+    vals, rounds, facts, by_round = {}, {}, {}, {}
+    for lp in sorted(base.glob("round*/*/run*.log")):
+        t = lp.read_text(errors="replace")
+        if "Benchmark Complete" not in t:
+            continue
+        n = lp.parent.name
+        rnd = lp.parent.parent.name.replace("round", "")
+        rounds.setdefault(n, set()).add(rnd)
+        for k, v in re.findall(r"^([A-Z0-9_]+): ([\d.]+)\s*$", t, re.M):
+            vals.setdefault(n, {}).setdefault(k, []).append(float(v))
+            by_round.setdefault(n, {}).setdefault(rnd, {}).setdefault(k, []).append(float(v))
+        for k, pat in (("kernel", r"^SRV_UNAME: (.+)$"), ("pagesize", r"^SRV_PAGESIZE: (\d+)"), ("hugepages", r"^SRV_HUGEPAGES_STATUS: (\S+)"),
+                       ("spectre_v2", r"^SRV_VULN: spectre_v2:(.+)$"), ("cpu_model", r"^SRV_LSCPU: Model name:\s+(.+)$")):
+            m = re.search(pat, t, re.M)
+            if m:
+                facts.setdefault(n, {}).setdefault(k, set()).add(m.group(1).strip())
+    if not vals:
+        return None
+    med = lambda n, k: statistics.median(vals[n][k]) if vals.get(n, {}).get(k) else None
+    inst = {}
+    for n in vals:
+        cpu = {}
+        for tag in G3_CPU_TAGS:
+            u, s, q = (med(n, f"{tag}_MS_PER_TX_{c}") for c in ("USER", "SYS", "IRQ"))
+            if u is not None:
+                cpu[tag] = {"user_ms": u, "sys_ms": s, "irq_ms": q, "ctxt": med(n, f"{tag}_CTXT_PER_TX"),
+                            "kernel_share": (s + q) / (u + s + q)}
+        inst[n] = {"runs": len(vals[n].get("SELECT_TPS", [])), "rounds": sorted(rounds[n]),
+                   "ping_ms": [round(x, 3) for x in vals[n].get("PING_LAT_MS", [])],
+                   "tps": {k: med(n, f"{k}_TPS") for k, _ in G3_TESTS}, "cpu": cpu, "switch_ops": _stressng_switch(n),
+                   "server": {k: sorted(v) for k, v in facts.get(n, {}).items()}}
+    main = RESULTS_DIR / "postgres-remote"
+    def main_med(n, key):
+        v = [r[key] for lp in sorted((main / n).glob("run*.log")) if (r := parse_log(lp)) and r.get(key) is not None]
+        return statistics.median(v) if v else None
+    pairs = []
+    for a, b, label in G3_PAIRS:
+        if a not in inst or b not in inst:
+            continue
+        A, B = inst[a], inst[b]
+        ratio = {k: (A["tps"][k] / B["tps"][k]) if A["tps"][k] and B["tps"][k] else None for k, _ in G3_TESTS}
+        # 속도 향상 = 이전 세대 트랜잭션당 CPU ms ÷ 새 세대(>1이면 새 세대가 덜 씀)
+        speed = {tag: {c: B["cpu"][tag][c] / A["cpu"][tag][c] for c in ("user_ms", "sys_ms", "irq_ms") if A["cpu"][tag][c]}
+                 for tag in G3_CPU_TAGS if tag in A["cpu"] and tag in B["cpu"]}
+        mr = {k: (main_med(a, k) / main_med(b, k)) if main_med(a, k) and main_med(b, k) else None for k in ("select_tps", "rw_tps")}
+        sw = A["switch_ops"] / B["switch_ops"] if A["switch_ops"] and B["switch_ops"] else None
+        # 라운드(호스트)별 비율 — 합친 중앙값 하나로는 라운드 간 흔들림이 안 보인다
+        per_round = {}
+        for rnd in sorted(set(by_round.get(a, {})) & set(by_round.get(b, {}))):
+            ra, rb = by_round[a][rnd], by_round[b][rnd]
+            per_round[rnd] = {k: statistics.median(ra[f"{k}_TPS"]) / statistics.median(rb[f"{k}_TPS"])
+                              for k in ("SELECT", "ASYNC") if ra.get(f"{k}_TPS") and rb.get(f"{k}_TPS")}
+        pairs.append({"new": a, "old": b, "label": label, "ratio": ratio, "speedup": speed, "main_ratio": mr,
+                      "switch_ratio": sw, "per_round": per_round})
+    # stress-ng 문맥 전환 세대 비율을 C/M/R 패밀리마다(같은 경향인지)
+    switch = []
+    for na, nb in SWITCH_FAMILY_PAIRS:
+        row = {"new": na.format(f=""), "old": nb.format(f="")}
+        for f in "cmr":
+            x, y = _stressng_switch(na.format(f=f) + ".xlarge"), _stressng_switch(nb.format(f=f) + ".xlarge")
+            row[f] = x / y if x and y else None
+        switch.append(row)
+    return {"tests": [{"key": k, "label": l} for k, l in G3_TESTS], "cpu_tags": G3_CPU_TAGS,
+            "instances": inst, "pairs": pairs, "switch": switch}
+
+
 def build():
     base = RESULTS_DIR / "postgres-remote"
     instances = {}
@@ -147,4 +239,5 @@ def build():
         "instances": instances,
         "analysis": blocks,
         "placement": plc,
+        "g3diag": g3diag(),
     }
