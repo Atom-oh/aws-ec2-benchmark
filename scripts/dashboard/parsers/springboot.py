@@ -245,7 +245,7 @@ def remeasure_same_session():
                 hosts.setdefault(inst_dir.name, set()).add(node.group(1) if node else lp.parent.as_posix())
     summ = {n: analysis.summarize(v) for n, v in stats.items()}
     pairs = [q for q in (analysis.pair(summ, PRICE, a, b) for a, b in
-             [(f"{f}{a}", f"{f}{b}") for f in "cm" for a, b in
+             [(f"{f}{a}", f"{f}{b}") for f in "cmr" for a, b in
               (("8g.xlarge", "8i.xlarge"), ("9g.xlarge", "8i.xlarge"), ("9g.xlarge", "8g.xlarge"))]) if q]
     for q in pairs:
         if q["right"].endswith("8g.xlarge"):

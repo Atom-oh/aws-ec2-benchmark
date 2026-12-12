@@ -18,6 +18,14 @@
     <div data-slot="verdict-matrix"></div>
 </section>
 
+<section class="section" id="hostcheck">
+    <h2>호스트가 바뀌면 판정도 바뀔까요?</h2>
+    <p class="description">판정표의 각 칸은 인스턴스마다 EC2 호스트 1대에서 잰 값입니다. 8세대 짝 중 가격 대비 성능이 0.85~1.15배라 호스트 편차로 판정이 뒤집힐 수 있는 칸을 골라, 같은 세션에서 라운드마다 노드를 지워 새 호스트를 받으며 5회씩 다시 쟀습니다. 측정 조건은 각 벤치마크의 원래 실행기 그대로입니다. Spring Boot는 앞서 같은 방식으로 한 C·M 패밀리 재측정(스레드 실험 호스트 포함)을 함께 싣습니다. 라운드 수는 짝마다 표에 적었습니다.</p>
+    <div data-slot="hostcheck-lead"></div>
+    <div data-slot="hostcheck-table"></div>
+    <p class="caption" style="text-align:left">Redis·Valkey io-threads 4 변형은 같은 호스트에서도 회차 값이 두 무리로 갈립니다. 서버 CPU가 남는 조건이라 처리량이 클라이언트 노드와 서버 호스트 사이의 왕복 지연에 묶이는 것으로 추정합니다(Kafka 진단과 같은 현상, 클라이언트 노드별 지연은 기록하지 않아 미확정). 그래서 라운드 값보다 전 라운드를 합친 종합 값이 더 안정적입니다.</p>
+</section>
+
 <section class="section" id="insights">
     <h2>종합 분석: 워크로드별로 무엇을 고를까요?</h2>
     <p class="description">위 판정표의 행을 워크로드 유형으로 묶어 요약했습니다. 모든 수치는 각 탭의 회차 중앙값 기반 분석에서 가져옵니다.</p>

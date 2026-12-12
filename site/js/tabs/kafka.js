@@ -11,7 +11,14 @@ const CURVE_MAX = 5;
 
 export async function render(root, { rows, envelope }) {
   const handles = [];
-  handles.push(standardReport(root.querySelector('[data-slot="report"]'), rows, envelope.analysis.max_produce_mb, { unit: 'MB/s', scenarios: [scenario(envelope.analysis.produce_mb, 'Kafka 베이스라인(단일 producer), 8세대 C', 'c8g.xlarge', 'c8i.xlarge'), scenario(envelope.analysis.produce_mb, 'Kafka 베이스라인, 6세대 C', 'c6g.xlarge', 'c6i.xlarge')], leadHtml: '<p class="caption">기본 지표는 8-way 무압축 포화 처리량입니다. 단일 producer 베이스라인은 고지연 인스턴스 11개(5/5회 재현, 원인 미확정) 때문에 해당 인스턴스가 낀 짝의 판정을 보류했습니다.</p>' }));
+  const AB = envelope.analysis.produce_mb_autobuf;
+  const base = AB || envelope.analysis.produce_mb;
+  const abVals = rows.map((r) => r.r?.produce_mb_autobuf?.value).filter((v) => v != null);
+  const lead = AB && abVals.length
+    ? `<p class="caption">기본 지표는 8-way 무압축 포화 처리량입니다. 단일 producer 베이스라인은 소켓 버퍼를 OS 자동 조정으로 다시 재면 ${abVals.length}개 인스턴스가 모두 ${fmt(Math.min(...abVals))}~${fmt(Math.max(...abVals))} MB/s로 모여, 인스턴스 차이를 가르지 못합니다. 기본 설정에서 보이던 고지연 인스턴스는 인스턴스 성능이 아니라 브로커 호스트 배치 문제였습니다(아래 '고지연은 왜 생겼을까요?').</p>`
+    : '<p class="caption">기본 지표는 8-way 무압축 포화 처리량입니다.</p>';
+  handles.push(standardReport(root.querySelector('[data-slot="report"]'), rows, envelope.analysis.max_produce_mb, { unit: 'MB/s', scenarios: [scenario(base, `Kafka 베이스라인(단일 producer${AB ? ', 소켓 버퍼 자동 조정' : ''}), 8세대 C`, 'c8g.xlarge', 'c8i.xlarge'), scenario(base, 'Kafka 베이스라인, 6세대 C', 'c6g.xlarge', 'c6i.xlarge')], leadHtml: lead }));
+  diagnosisTable(root.querySelector('[data-slot="diagnosis"]'), envelope.diagnosis);
   const top = [...rows].filter((r) => r.produce_mb_per_sec != null).sort((a, b) => b.produce_mb_per_sec - a.produce_mb_per_sec);
   const bestValue = rows.filter((r) => r.value).sort((a, b) => b.value - a.value)[0];
   const bestConsume = [...rows].filter((r) => r.consume_mb_per_sec != null).sort((a, b) => b.consume_mb_per_sec - a.consume_mb_per_sec)[0];
@@ -222,4 +229,21 @@ function barCfg(labels, datasets, opts = {}) {
       indexAxis: 'y',
     }, opts),
   };
+}
+
+// 베이스라인 고지연 진단 — envelope.diagnosis(parsers/kafka.py diagnosis())만 그린다.
+function diagnosisTable(el, D) {
+  if (!el) return;
+  if (!D || !D.far || !D.near) { el.closest('section')?.remove(); return; }
+  const V = [['base', '브로커 기본 · 클라이언트 기본'], ['clientbuf', '브로커 기본 · 클라이언트만 자동 조정'], ['brokerbuf', '브로커만 자동 조정 · 클라이언트 기본'], ['autobuf', '양쪽 자동 조정']];
+  const cell = (g, v) => { const x = g.variants[v]; return x ? `${fmt(x.mb)} MB/s<br><span class="caption">지연 ${fmt(x.lat_ms)}ms · n=${x.n}</span>` : '—'; };
+  const far = D.far.variants;
+  el.innerHTML = `<div class="table-scroll"><table class="report-table"><thead><tr><th>소켓 버퍼 설정</th><th>먼 호스트 ${D.far.hosts}대<br><span class="caption">연결 ${fmt(D.far.rtt_us / 1000, 2)}ms</span></th><th>가까운 호스트 ${D.near.hosts}대<br><span class="caption">연결 ${fmt(D.near.rtt_us / 1000, 2)}ms</span></th></tr></thead><tbody>${
+    V.map(([v, label]) => `<tr><td>${label}</td><td>${cell(D.far, v)}</td><td>${cell(D.near, v)}</td></tr>`).join('')
+  }</tbody></table></div>
+  <ul class="recs">
+    <li>먼 호스트에서는 브로커 수신 버퍼만 자동 조정해도 ${fmt(far.base.mb)} → ${fmt(far.brokerbuf.mb)} MB/s, 지연 ${fmt(far.base.lat_ms)} → ${fmt(far.brokerbuf.lat_ms)}ms로 회복하고, 클라이언트 버퍼만 바꾸면 그대로입니다. 원인은 브로커의 <code>socket.receive.buffer.bytes</code> 기본값 102400(OS 자동 조정 꺼짐)입니다.</li>
+    <li>단일 연결 처리량은 창 크기 ÷ 왕복 지연을 넘지 못합니다. 100KB 창이면 왕복 지연이 길어진 만큼 상한이 내려가, 먼 호스트에서만 처리량이 막히고 producer 버퍼에 레코드가 쌓여 지연이 수십~수백 배로 늘어납니다.</li>
+    <li>브로커와 클라이언트는 모두 같은 AZ였습니다. 같은 타입도 호스트에 따라 빠르거나 느렸으므로, 기본 설정 베이스라인의 인스턴스 순위는 호스트 배치 운에 좌우됩니다. 운영 환경에서는 <code>socket.receive.buffer.bytes=-1</code>을 권장합니다.</li>
+  </ul>`;
 }

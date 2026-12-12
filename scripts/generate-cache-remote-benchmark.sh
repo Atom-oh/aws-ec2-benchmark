@@ -27,7 +27,7 @@ APP_LABEL="${4:?app-label required (e.g. redis-remote-server)}"
 RUNS="${5:-3}"
 DEFAULT_AZ="${6:-ap-northeast-2a}"
 
-RESULTS_DIR="$BASE_DIR/results/${NAME}-remote"
+RESULTS_DIR="${RESULTS_DIR:-$BASE_DIR/results/${NAME}-remote}"   # 같은 세션 재측정은 다른 폴더로(파서 미참조)
 INSTANCE_FILE="$BASE_DIR/config/instances-4vcpu.txt"
 NAMESPACE="benchmark"
 SERVER_READY_TIMEOUT="${SERVER_READY_TIMEOUT:-180}"  # env로 조정 가능(메모리 prefill 등 기동이 긴 서버)

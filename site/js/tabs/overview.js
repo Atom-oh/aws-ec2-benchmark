@@ -16,6 +16,7 @@ const BENCHMARKS = [
   'springboot',
   'kafka',
   'clickhouse',
+  'postgres',
   'web',
   'springboot-memory',
 ];
@@ -33,6 +34,7 @@ const BENCHMARK_LABELS = {
   springboot: '웹 · Spring Boot',
   kafka: 'Kafka',
   clickhouse: 'ClickHouse',
+  postgres: 'PostgreSQL',
   web: '웹 프레임워크',
   'springboot-memory': '웹 · Spring Boot 메모리',
 };
@@ -291,6 +293,8 @@ export async function render(root, _data) {
   root.__overviewData = overviewData;
 
   handles.push(verdictMatrix(root, results));
+  // io-threads 변형은 히트맵·랭킹 대상이 아니라 호스트 재측정 절에만 싣는다
+  hostcheckSection(root, [...results, ...(await Promise.all(HOSTCHECK_EXTRA.map((name) => loadData(name))))]);
 
   const loadedCount = results.length;
   const totalInstances = overviewData.canonicalInstanceNames.length;
@@ -382,7 +386,8 @@ function matrixRows(results) {
       // family: 행이 비교할 패밀리(기본 c). 메모리 압박 벤치마크처럼 C가 기준으로 부적합하면 m/r을 지정한다.
       const cols = MATRIX_COLS.map(([l, r, t]) => [l.replace(/^c/, f), r.replace(/^c/, f), t]);
       const cells = cols.map(([l, r]) => A.pairs.find((q) => q.left === l && q.right === r) || null);
-      return { name, label: A.metric.label + (f !== 'c' ? ` · ${f.toUpperCase()} 패밀리 비교` : ''), A, cells, caveat: h.caveat, category: h.category || '기타' };
+      const hc = envelope.hostcheck && envelope.hostcheck.metric === key ? envelope.hostcheck : null;
+      return { name, label: A.metric.label + (f !== 'c' ? ` · ${f.toUpperCase()} 패밀리 비교` : ''), A, cells, hc, caveat: h.caveat, category: h.category || '기타' };
     }).filter(Boolean);
   });
 }
@@ -398,11 +403,33 @@ function verdictMatrix(root, results) {
   const chart = ratioBars(root.querySelector('[data-slot="verdict-chart"]'),
     rowsData.filter((r) => r.cells[1]).map((r) => ({ label: `${r.name} · ${r.label}`, value: r.cells[1].ppd })), { band: 0.05, title: 'c8g / c8i 가격 대비 성능' });
   root.querySelector('[data-slot="verdict-matrix"]').innerHTML = `<div class="table-scroll"><table class="report-table"><thead><tr><th>워크로드</th><th>기본 지표</th>${cols.map((c) => `<th>${c[2]}</th>`).join('')}</tr></thead><tbody>${
-    rowsData.map((r) => `<tr><td><strong>${r.name}</strong>${r.caveat ? ' <sup>※</sup>' : ''}</td><td>${r.label}</td>${colIdx.map((i) => { const q = r.cells[i]; return `<td>${q ? `${xTimes(q.ppd)} <span class="verdict ${verdictCls(q.verdict)}">${q.verdict}</span>` : '—'}</td>`; }).join('')}</tr>`).join('')
-  }</tbody></table></div><p class="caption">셀 = 가격 대비 성능 배수(Graviton ÷ Intel)와 판정. '재측정 필요'는 같은 프로세서 이상치나 알려진 측정 이슈가 낀 짝입니다.</p>${
+    rowsData.map((r) => `<tr><td><strong>${r.name}</strong>${r.caveat ? ' <sup>※</sup>' : ''}</td><td>${r.label}</td>${colIdx.map((i) => { const q = r.cells[i]; const hq = q && r.hc ? r.hc.pairs.find((p) => p.left === q.left && p.right === q.right) : null; return `<td>${q ? `${xTimes(q.ppd)} <span class="verdict ${verdictCls(q.verdict)}">${q.verdict}</span>` : '—'}${hq ? `<br><span class="caption">호스트 ${hq.rounds.length}대: ${xTimes(hq.pooled.ppd)} ${hq.pooled.verdict}</span>` : ''}</td>`; }).join('')}</tr>`).join('')
+  }</tbody></table></div><p class="caption">셀 = 가격 대비 성능 배수(Graviton ÷ Intel)와 판정. '재측정 필요'는 같은 프로세서 이상치나 알려진 측정 이슈가 낀 짝입니다. '호스트 N대'는 같은 세션에서 호스트를 바꿔 다시 잰 결과입니다(아래 '호스트가 바뀌면 판정도 바뀔까요?').</p>${
     [...new Map(rowsData.filter((r) => r.caveat).map((r) => [r.caveat, r])).values()].map((r) => `<p class="caption" style="text-align:left">※ <strong>${r.name}</strong>: ${r.caveat}</p>`).join('')}`;
   const ins = insights(root, rowsData);
   return { destroy() { chart.destroy(); ins.destroy(); } };
+}
+
+const HOSTCHECK_EXTRA = ['redis-io4', 'valkey-io4'];
+const HOSTCHECK_LABELS = { 'redis-io4': 'Redis io-threads 4', 'valkey-io4': 'Valkey io-threads 4' };
+
+// 호스트 3대 재측정 — envelope.hostcheck(scripts/dashboard/hostcheck.py)만 읽는다.
+function hostcheckSection(root, results) {
+  const lead = root.querySelector('[data-slot="hostcheck-lead"]');
+  const table = root.querySelector('[data-slot="hostcheck-table"]');
+  if (!lead || !table) return;
+  const rows = results.flatMap(({ envelope }) => (envelope.hostcheck ? envelope.hostcheck.pairs.map((q) => ({ name: BENCHMARK_LABELS[envelope.benchmark] || HOSTCHECK_LABELS[envelope.benchmark] || envelope.benchmark, label: envelope.hostcheck.label, rounds: envelope.hostcheck.rounds, q })) : []));
+  if (!rows.length) { root.querySelector('#hostcheck')?.remove(); return; }
+  const flip = rows.filter((r) => r.q.canonical && r.q.pooled.verdict !== r.q.canonical.verdict);
+  const split = rows.filter((r) => !r.q.round_verdicts_agree);
+  const names = (arr) => arr.map((r) => `${r.name} ${shortName(r.q.left)}/${shortName(r.q.right)}`).join(', ');
+  lead.innerHTML = `<p>${rows.length}개 짝 중 ${rows.length - flip.length}개는 호스트 3대를 합친 판정이 원래 판정과 같습니다.${flip.length ? ` 달라진 짝은 <strong>${names(flip)}</strong>입니다.` : ''}${split.length ? ` 라운드(호스트)마다 판정이 갈린 짝은 ${names(split)}로, 이 짝은 어느 한 판정을 단정하기 어렵습니다.` : ' 모든 짝에서 라운드별 판정이 일치했습니다.'}</p>`;
+  const allRounds = [...new Set(rows.flatMap((r) => r.rounds))].sort();
+  const cell = (q) => (q ? `${xTimes(q.ppd)} <span class="verdict ${verdictCls(q.verdict)}">${q.verdict}</span>` : '—');
+  table.innerHTML = `<div class="table-scroll"><table class="report-table"><thead><tr><th>워크로드</th><th>짝</th><th>원래 판정(호스트 1대)</th>${allRounds.map((r) => `<th>${r.length === 1 ? `라운드 ${r}` : r}</th>`).join('')}<th>전 라운드 종합</th></tr></thead><tbody>${
+    rows.map((r) => `<tr><td><strong>${r.name}</strong><br><span class="caption">${r.label}</span></td><td>${shortName(r.q.left)} / ${shortName(r.q.right)}</td><td>${cell(r.q.canonical)}</td>${
+      allRounds.map((rd) => `<td>${cell(r.q.rounds.find((x) => x.round === rd))}</td>`).join('')}<td>${cell(r.q.pooled)}<br><span class="caption">${r.q.rounds.length}라운드 · 범위 ${xTimes(r.q.ppd_min)}~${xTimes(r.q.ppd_max)} · n=${r.q.pooled.n}</span></td></tr>`).join('')
+  }</tbody></table></div><p class="caption">셀 = Graviton ÷ Intel 가격 대비 성능과 판정(±5%). 라운드 값은 그 라운드 5회 중앙값끼리, 종합은 전 라운드 회차를 합친 중앙값끼리의 비율입니다. Spring Boot의 C·M 짝은 2026-11~12 같은 세션 재측정을 그대로 씁니다.</p>`;
 }
 
 const verdictCls = (v) => (!v ? '' : v === '비슷' ? 'verdict-even' : v === '재측정 필요' ? 'verdict-hold' : v.startsWith('Graviton') ? 'verdict-left' : 'verdict-right');

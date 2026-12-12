@@ -12,7 +12,70 @@ EKS EC2 Node Benchmark - 다양한 EC2 인스턴스 타입(5세대~8세대, 54�
 파이프라인), `docs/superpowers/specs/2026-07-09-dashboard-tab-content-design.md`(탭별 콘텐츠
 명세·표준 골격·shared.js 컴포넌트·데이터 스키마) 참고.
 
-## 현재 상태 (2026-12-07)
+## 현재 상태 (2026-12-12)
+
+### Kafka 베이스라인 고지연 원인 확정 + 자동 조정 재측정
+- 진단 3단계: (1) `scripts/kafka-diag-pilot.sh` — 느림/빠름이 타입·AZ·클라이언트가 아니라 **브로커 호스트**를 따라가고, 지연 = producer
+  버퍼 대기(record-queue-time). (2) `scripts/kafka-diag-sockbuf.sh` — 느린 호스트는 연결 RTT ~0.6ms, 빠른 호스트 ~0.2ms(12호스트, 전부
+  같은 AZ), 양쪽 버퍼 -1이면 같은 노드에서 회복. (3) `scripts/kafka-diag-sockside.sh` — **브로커 수신 버퍼만** -1로 바꿔도 회복,
+  클라이언트만 바꾸면 그대로. 결과 `results/kafka-diag/{sockbuf,sockside}/`, 노드 샘플러(`kafka-diag-sampler.yaml`)로 CPU·디스크·steal·
+  재전송·ENA allowance 초과는 배제.
+- 재측정: `SOCKET_AUTOTUNE=1 RESULTS_DIR=results/kafka-autobuf MAX_PARALLEL=8 generate-kafka-benchmark.sh`(브로커 socket.*.buffer.bytes,
+  producer·consumer {send,receive}.buffer.bytes = -1) → 56개 전부 261~296MB/s로 수렴 — **단일 producer는 인스턴스 차이를 가르지 못한다**.
+  고지연 목록 밖의 m5a/m5ad/m6in/m6idn/r5ad도 같은 이유로 느렸다. 파서는 `produce_mb_autobuf` 지표 추가, 종합 점수(headline.field)는
+  베이스라인 대신 8-way(`r.max_produce_mb.value`). Kafka 탭에 진단 절(`envelope.diagnosis`).
+- ⚠️ 브로커 설정 확인 시 `grep -m1 'socket.receive.buffer.bytes = '`는 알파벳순 설정 덤프에서 `replica.socket...`(65536)을 먼저 잡는다 →
+  줄 시작 고정(`^\s+socket\.receive...`). sockbuf 로그 헤더의 `log:65536`은 이 오류(실제 -1 적용은 sockside에서 확인).
+
+### PostgreSQL OLTP 벤치마크 (신규, `#postgres`)
+- PostgreSQL 18.6(`public.ecr.aws/docker/library/postgres:18.6-bookworm`) 서버 단독 + pgbench 클라이언트(c6in.2xlarge, 같은 AZ).
+  scale 100(~1.5GB), shared_buffers 25%, 64 클라이언트·6 스레드·prepared, 30s 워밍업 → 읽기 전용 / TPC-B 비동기 커밋(기본 지표) /
+  TPC-B 동기 커밋 각 60s × 5회. 실행: `SERVER_READY_TIMEOUT=600 JOB_TIMEOUT=2400 MAX_PARALLEL=10 generate-cache-remote-benchmark.sh postgres
+  benchmarks/postgres/postgres-server-remote.yaml benchmarks/postgres/postgres-benchmark-remote.yaml postgres-remote-server 5`.
+- **클라이언트 32 → 64로 재측정**: 32로 잰 1차(`results/postgres-remote-c32`, 파서 미참조)는 같은 프로세서끼리 TPS가 최대 1.8배 벌어졌다
+  (r7i 15.7k vs c7i 8.8k). 진단(`postgres-benchmark-diag.yaml`, `results/postgres-diag{,2,3}`): 단일 연결 SELECT 1 지연이 ~0.07ms /
+  ~0.46ms 두 무리로 갈리고, 먼 배치는 32 클라이언트에서 서버 CPU 52~88%(TPS가 왕복 지연에 묶임), 같은 호스트에서 64로 올리면 97~100%.
+  가까운 배치는 32에서 이미 100%라 64에서 경합으로 4~14% 낮다 — 64는 어느 배치든 포화시키는 최소 수준. 회차마다 `PING_LAT_MS`와
+  `<T>_SERVER_CPU_PCT`(서버 /proc/stat을 `COPY ... FROM PROGRAM`으로 읽음, trust 인증 superuser) 기록.
+- ⚠️ readiness probe 기본 timeout 1초: 부하 중 CPU 포화로 pg_isready가 1초를 넘겨 **Service 엔드포인트에서 빠지고 새 연결이 거부**됐다
+  (128 클라이언트 진단 전멸, 재시작 0·서버 로그 정상이라 겉보기엔 서버 다운처럼 보임). `timeoutSeconds: 10, failureThreshold: 120`으로 수정.
+  부하 벤치마크 서버의 readiness probe는 항상 넉넉하게 둘 것.
+- 결과(2026-12-12, 56×5 = 280회, 실패 트랜잭션 0, 지표 = TPC-B 비동기 커밋 회차 중앙값): 최고 m9g 17,148 TPS, 최저 r5a 3,724.
+  Graviton ÷ Intel 가격 대비 성능 — 6세대 c 0.93·m 0.91·r 0.84, 7세대 c 0.66·m 0.78·r 0.59(Graviton3가 Graviton2와 거의 같은 TPS),
+  8세대 c 0.95·m 0.94·r 1.04, Graviton5 c9g/c8i 1.13·m9g/m8i 1.28. 즉 Graviton5 전까지는 Intel 우위(다른 벤치마크와 반대 방향 — 원인 미조사).
+  포화 점검(`envelope.placement`, PostgreSQL 탭 '모든 인스턴스를 같은 조건에서 쟀을까요?'): 비동기 커밋 서버 CPU < 95%는 280회 중 13회
+  (최저 89.6%, 전부 단일 연결 지연 ≥0.43ms 먼 배치 — c9g·c8i·r8i·c7i-flex), 동기 커밋은 84회(최저 70%) — 빠른 인스턴스에서 WAL fsync 지연이
+  상한이라 동기 커밋은 프로세서 지표가 아니다. 본측정 단일 연결 지연은 ~0.08 / ~0.25 / ~0.45ms(+2b c7i-flex ~0.6) 세 무리 이상.
+  **CPU가 포화돼도 같은 프로세서끼리 TPS가 최대 25% 벌어진다**(Graviton3 r7g 6,715 ~ c7gd 8,419 — 가까운 배치 무리가 10% 높음, Graviton2
+  r6gd·Ice Lake m6in은 같은 배치 안 호스트 편차). analysis.py 같은 프로세서 검사는 C/M/R·flex 짝만 보므로 d/n 변형은 잡히지 않는다.
+  GNR flex 우위(c8i-flex/c8i 1.15 등)도 flex가 가까운 배치(0.25ms), 표준이 먼 배치(0.45ms)라 배치 효과와 구분되지 않는다.
+- 8세대 짝 호스트 3대 재측정(2026-12-12, 6종 × 라운드 A/B/C × 5회 = 90회, 실패 0, `results/hostcheck/postgres/`): 3호스트 종합 c 0.95→**0.91**(세 라운드 모두 Intel 우위), m 0.94→**0.97(비슷)**(라운드 A만 m8i가 가까운 호스트 0.25ms에 붙어 CPU 99.7%·15,259 TPS·0.87, '비슷'이 나온 B/C는 m8i가 먼 호스트에서 CPU 93~98%로 덜 포화된 라운드 — 포화 기준이면 Intel 우위 쪽), r 1.04→1.00(모두 비슷). 같은 먼 배치(~0.45ms)에서 Graviton4는 서버 CPU 97~99.7%로 포화되지만 Intel 8세대(c8i·r8i·m8i B/C)는 86~98%에 머문다 — 64 클라이언트도 Intel을 완전히 포화시키지 못하므로 Intel 값은 하한에 가깝다(Intel 우위 방향은 유지).
+
+### 같은 클라이언트↔서버 호스트 배치 효과(일반화)
+Kafka(단일 연결, 고정 창)와 pgbench(32 동기 클라이언트)는 같은 현상이다: **동시성이 서버 용량 ÷ 왕복 지연보다 작으면 결과가 CPU가 아니라
+호스트 배치를 잰다**. 같은 AZ 안에서도 호스트 쌍 왕복 지연이 ~3~6배 차이 난다. Redis·Valkey io-threads 4 변형(서버 CPU가 남는 조건)도 회차
+값이 두 무리(~16만/~24만)로 갈려 같은 원인으로 추정(클라이언트 노드별 지연은 미기록 — 확인하려면 클라이언트에 PING 측정 추가).
+새 원격 벤치마크는 서버 CPU 사용률과 연결 왕복 지연을 회차마다 남길 것.
+
+### 8세대 Graviton/Intel 짝 호스트 3대 재측정 (`scripts/hostcheck-8gen.sh`)
+- 종합 판정표에서 c8g/c8i·m8g/m8i·r8g/r8i 가격 대비 성능이 0.85~1.15라 판정이 뒤집힐 수 있는 칸만, 같은 세션에서 라운드 A/B/C(라운드마다
+  서버 노드를 지워 새 호스트) × 5회. 각 정본 실행기에 `RESULTS_DIR`(또는 `OUTNAME`/`RESULTS_SUBDIR`)만 바꿔 재사용 → `results/hostcheck/<bench>/round<X>/`
+  (SpringBoot r는 `results/springboot-clock/round<X>/`). 분석 `scripts/dashboard/hostcheck.py`(envelope `hostcheck`), 종합 탭 '호스트가 바뀌면
+  판정도 바뀔까요?' 절 + 판정표 셀에 '호스트 N대' 표기. SpringBoot는 기존 같은 세션 재측정(스레드 실험 호스트 포함)과 같은 표본.
+- 결과(정본 → 3호스트 종합, Graviton ÷ Intel 가격 대비 성능): Redis m 1.14→1.26 · Valkey m 1.14→1.20 · Redis-io4 c 1.13→1.20 ·
+  Valkey-io4 c 1.11→1.16, m **1.00(비슷)→1.14(Graviton)**, r 1.07→1.11 · Kafka 8-way c **0.99(비슷)→1.21**, m **1.03(비슷)→1.28**, r 1.08→1.17 ·
+  iperf3 c 1.07→1.18(c8g·c8i 모두 12.4Gbps 버스트 상한 — 가격 비율일 뿐) · SpringBoot c 1.08→0.97(비슷), m 1.02→0.98, r **1.09(Graviton)→1.00(비슷)** · PostgreSQL c 0.95→0.91, m **0.94(Intel)→0.97(비슷)**, r 1.04→1.00.
+- Kafka 8-way는 정본(2026-07) c8i 1,068 → 이번 세션 ~960, c8g 901 → ~980으로 세션 간 이동이 컸다(정본 단일 세션 판정을 그대로 믿지 말 것).
+- ⚠️ **맨 `wait` 금지**: run_round의 iperf3/springboot 분기가 `... & done; wait`라 chain()이 먼저 띄운 track 무한 루프까지 기다려 라운드 A 뒤
+  80분 멈췄다 → 띄운 PID만 `wait "${pids[@]}"`. 백그라운드 모니터 루프를 띄운 셸에서 맨 `wait`를 쓰지 말 것.
+
+### 노드 해제 도구·기타 교훈
+- `scripts/release-benchmark-nodes.sh <types...> | --nodes <names...>`: benchmark-server 노드풀만, DaemonSet 외 파드가 없는 노드의 nodeclaim만
+  지운다(`BUSY_WAIT`, 기본 180s, 0=바로 건너뜀). 플랫폼 노드풀에도 c7g.xlarge가 있으니 노드풀 라벨 없이 지우지 말 것.
+- `pkill -f '<패턴>'`/`pgrep -af`는 그 패턴을 담은 **자기 셸 명령줄도 매칭**한다(실행기 대신 자기 셸을 죽임, exit 144). PID를 확인해 `kill <pid>`.
+- 실행 중인 bash 스크립트 수정 금지(2026-11-04 교훈)를 이번에도 한 번 어겼다(release-benchmark-nodes.sh, 영향 없었음) — 수정 전 `ps`로 확인.
+
+## 이전 상태 (2026-12-07)
 
 ### 인스턴스 55→56: m9g.xlarge(Graviton5) 추가
 서울 2a/2b/2c 오퍼링, 물리 4코어·3.3GHz·16GiB, $0.24056/hr(`aws pricing get-products`, 2026-12-07 조회). 라이브
@@ -274,6 +337,8 @@ docker/springboot-petclinic/Dockerfile   # full PetClinic app
 | Kafka (베이스라인) | 54/54 | **54/54** | 5회 | `benchmarks/kafka/kafka-server.yaml` + `kafka-benchmark.yaml` | `results/kafka/<instance>/run<N>.log` |
 | Kafka (포화, 8-way+압축) | 54/54 | **54/54** | 5회×3코덱 | `kafka-server.yaml` + `kafka-benchmark-max.yaml` | `results/kafka-max/<instance>/<codec>-run<N>.log` |
 | Kafka (램프업, Phase 3) | 54/54 | **54/54** | 1회(8단계) | `kafka-server.yaml` + `kafka-benchmark-ramp.yaml` | `results/kafka-ramp/<instance>/run1.log` |
+| Kafka 베이스라인 (소켓 버퍼 자동 조정) | 56/56 | 56/56 | 5회 | `SOCKET_AUTOTUNE=1 generate-kafka-benchmark.sh` | `results/kafka-autobuf/<instance>/run<N>.log` |
+| PostgreSQL OLTP (pgbench) | 56/56 | 56/56 | 5회 | `benchmarks/postgres/postgres-{server,benchmark}-remote.yaml` | `results/postgres-remote/<instance>/run<N>.log` |
 
 ### 알려진 결과 문제
 - ~~**c7i-flex.xlarge 프로비저닝 불가**~~: mall-apne2-mgmt 클러스터 서브넷이 ap-northeast-2a/2c에만 존재해 2b/2d 전용인
@@ -282,8 +347,8 @@ docker/springboot-petclinic/Dockerfile   # full PetClinic app
   추가로 해결**되어 51/51로 재수집 완료.
 - **Nginx r8i.xlarge**: run3, run5에서 성능 저하 (80k vs 250k req/sec). 재테스트 필요.
   - 원인: 특정 노드에서 간헐적 성능 저하 (noisy neighbor 또는 CPU throttling 추정)
-- **Kafka 베이스라인 고지연 인스턴스 11개**: 위 "Kafka" 상세 섹션 참고 — c7g/c7i/c8i 등 5/5 run 재현되는
-  70~150ms 고지연. 원인 미확정.
+- ~~**Kafka 베이스라인 고지연 인스턴스 11개**~~: 원인 확정(2026-12-12) — 브로커 소켓 수신 버퍼 고정 × 호스트 배치 왕복 지연.
+  `results/kafka-autobuf`(소켓 버퍼 자동 조정)로 56개 재측정, 전부 261~296MB/s로 수렴.
 - ~~**Kafka 포화 r5a.xlarge lz4 run4 타임아웃**~~: 최초 전체 실행(810 Job) 중 1건 `JOB_TIMEOUT`(1200s)
   초과로 로그 미수집. 브로커 재배포 후 해당 조합만 단독 재실행해 백필 완료(15/15).
 
@@ -1072,13 +1137,12 @@ Intel보다 느리다"는 대시보드 결과(실제 통설과 반대)를 지적
 - **⚠️ 공정성 주의 (네트워크 교란)**: produce/consume 각 ~4.8GB가 네트워크를 지나므로 인스턴스별
   네트워크 baseline/burst 대역폭이 결과에 반영됨(구세대 xlarge는 버스트 크레딧 소진 가능) — **iperf3
   리포트와 교차 참조 권장**. 디스크는 gp3 스펙 통일이나 per-instance EBS 대역폭 상한에는 여전히 종속.
-- **⚠️ 알려진 이슈 — 베이스라인 일부 인스턴스 고지연**: c7g/c7i/c8i, m7i-flex/m7gd/m8i/m8i-flex,
-  r7gd/r8i/r8i-flex/r8gd.xlarge는 5회 run 전부에서 일관되게 produce 평균지연 70~150ms(다른 인스턴스는
-  ~1ms)·처리량 ~200MB/s(다른 인스턴스는 ~285MB/s)로 낮게 나옴. **1~2회성 noisy neighbor가 아님**(5/5
-  재현) — EBS 대역폭 캡(1000MB/s)도 배제됨(실제 처리량이 그 캡의 1/5 수준). 세대·flex 여부·NVMe 서픽스로
-  깨끗이 갈리지 않아(같은 C7 패밀리에서 c7g만 느리고 c7gd는 빠름 등) 근본 원인 미확정 — 네트워크
-  스택(지연 ACK/ENA 드라이버 세대차) 추정이나 확인 못함. 재현 시 조용한 상태에서 해당 인스턴스만 재측정 +
-  패킷 캡처 권장.
+- **~~알려진 이슈 — 베이스라인 일부 인스턴스 고지연~~ → 원인 확정(2026-12-12)**: c7g/c7i/c8i 등 11개(+m5a/m5ad/m6in/m6idn/r5ad)가
+  5회 모두 produce 평균지연 70~150ms·~200MB/s로 낮던 것은 인스턴스가 아니라 **브로커 `socket.receive.buffer.bytes` 기본값 102400
+  (OS 자동 조정 꺼짐) × 클라이언트↔브로커 호스트 왕복 지연**. 단일 연결 처리량 ≤ 창 ÷ RTT라, 같은 AZ 안에서도 연결 RTT가
+  ~0.6ms인 호스트 쌍(~0.2ms 쌍과 두 무리로 갈림)에 배치되면 ~200MB/s에 막히고 producer 버퍼에 쌓여 지연이 폭증한다.
+  같은 브로커 호스트에서 4조합 비교(`scripts/kafka-diag-sockside.sh`, 12호스트): 먼 호스트 8대는 브로커만 -1로 바꿔도
+  198→286MB/s·136→1.8ms, 클라이언트 버퍼만 바꾸면 그대로. 자세한 경과는 맨 위 "현재 상태 (2026-12-12)".
 
 #### Kafka Phase 2 — 포화(saturation) 시나리오
 베이스라인은 싱글 producer/consumer + 무압축이라 CPU-bound가 아니라 단일 커넥션의 네트워크 RTT/배치

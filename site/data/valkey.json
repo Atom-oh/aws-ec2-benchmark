@@ -6181,5 +6181,70 @@
         "r7g.xlarge"
       ]
     }
+  },
+  "hostcheck": {
+    "metric": "set_rps",
+    "label": "Valkey SET 처리량",
+    "rounds": [
+      "A",
+      "B",
+      "C"
+    ],
+    "pairs": [
+      {
+        "left": "m8g.xlarge",
+        "right": "m8i.xlarge",
+        "rounds": [
+          {
+            "round": "A",
+            "ppd": 1.3235,
+            "perf": 1.125,
+            "verdict": "Graviton 우위",
+            "left_cv": 5.29,
+            "right_cv": 3.56
+          },
+          {
+            "round": "B",
+            "ppd": 1.1929,
+            "perf": 1.0139,
+            "verdict": "Graviton 우위",
+            "left_cv": 0.47,
+            "right_cv": 0.87
+          },
+          {
+            "round": "C",
+            "ppd": 1.2289,
+            "perf": 1.0445,
+            "verdict": "Graviton 우위",
+            "left_cv": 0.31,
+            "right_cv": 0.69
+          }
+        ],
+        "ppd_min": 1.1929,
+        "ppd_max": 1.3235,
+        "pooled": {
+          "ppd": 1.1995,
+          "perf": 1.0196,
+          "verdict": "Graviton 우위",
+          "n": 15
+        },
+        "canonical": {
+          "ppd": 1.1416,
+          "verdict": "Graviton 우위"
+        },
+        "round_verdicts_agree": true,
+        "canonical_in_range": false
+      }
+    ],
+    "host_spread": {
+      "m8g.xlarge": {
+        "rounds": 3,
+        "spread_pct": 4.5
+      },
+      "m8i.xlarge": {
+        "rounds": 3,
+        "spread_pct": 13.2
+      }
+    }
   }
 }
