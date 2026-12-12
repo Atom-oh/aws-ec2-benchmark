@@ -26,15 +26,16 @@ cache(){ # <name> <server-tpl> <client-tpl> <label> <round> <types>
   RESULTS_DIR="$OUT/$1/round$5" INSTANCES_OVERRIDE="$6" "$SCRIPT_DIR/generate-cache-remote-benchmark.sh" \
     "$1" "$BASE_DIR/$2" "$BASE_DIR/$3" "$4" 5 ap-northeast-2a; }
 run_round(){ # <bench> <round>
-  local b=$1 r=$2 t="${TYPES[$1]}" i
+  local b=$1 r=$2 t="${TYPES[$1]}" i pids=()
   case "$b" in
     redis)      cache redis benchmarks/redis/redis-server-remote.yaml benchmarks/redis/redis-benchmark-remote.yaml redis-remote-server "$r" "$t" ;;
     valkey)     cache valkey benchmarks/valkey/valkey-server-remote.yaml benchmarks/valkey/valkey-benchmark-remote.yaml valkey-remote-server "$r" "$t" ;;
     redis-io4)  cache redis-io4 benchmarks/redis-io4/redis-io4-server-remote.yaml benchmarks/redis/redis-benchmark-remote.yaml redis-io4-remote-server "$r" "$t" ;;
     valkey-io4) cache valkey-io4 benchmarks/valkey-io4/valkey-io4-server-remote.yaml benchmarks/valkey/valkey-benchmark-remote.yaml valkey-io4-remote-server "$r" "$t" ;;
     kafka-max)  RESULTS_DIR="$OUT/kafka-max/round$r" INSTANCES_OVERRIDE="$t" CODECS=uncompressed RUNS=5 "$SCRIPT_DIR/generate-kafka-max-benchmark.sh" ;;
-    iperf3)     for i in $t; do OUTNAME="hostcheck/iperf3/round$r" "$SCRIPT_DIR/backfill-job.sh" iperf3 "$i" 5 & done; wait ;;
-    springboot) for i in $t; do RESULTS_SUBDIR="springboot-clock/round$r" SKIP_COLDSTART=1 "$SCRIPT_DIR/backfill-springboot.sh" "$i" 5 & done; wait ;;
+    # 맨 wait 금지 — chain()의 track 무한 루프까지 기다려 멈춘다(2026-12-12 실제 발생). 띄운 PID만 기다릴 것.
+    iperf3)     for i in $t; do OUTNAME="hostcheck/iperf3/round$r" "$SCRIPT_DIR/backfill-job.sh" iperf3 "$i" 5 & pids+=($!); done; wait "${pids[@]}" ;;
+    springboot) for i in $t; do RESULTS_SUBDIR="springboot-clock/round$r" SKIP_COLDSTART=1 "$SCRIPT_DIR/backfill-springboot.sh" "$i" 5 & pids+=($!); done; wait "${pids[@]}" ;;
   esac
 }
 track(){ # <label> <types> <file> — 라운드 동안 서버 Pod가 올라간 노드를 기록(라운드 끝에 그 노드만 해제)

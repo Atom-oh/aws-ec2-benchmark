@@ -57,13 +57,18 @@ PAIRS = [(f"{f}8g.xlarge", f"{f}8i.xlarge") for f in "cmr"]
 MIN_RUNS = 3  # 라운드에 회차가 이보다 적으면(측정 중·실패) 그 라운드는 짝 계산에서 뺀다
 
 
-def _collect(root, pattern, fn):
+# 라운드 폴더 밖의 추가 라운드: SpringBoot는 스레드 실험(-t2 회차, 또 다른 호스트)도 같은 세션 재측정에 포함
+# (parsers/springboot.py remeasure_same_session과 같은 표본).
+EXTRA_ROUNDS = {"springboot": {"스레드 실험": RESULTS_DIR / "springboot-threads"}}
+
+
+def _collect(root, pattern, fn, extra=None):
     """{round: {inst: [값...]}}"""
     out = {}
-    for rd in sorted(root.glob("round*")):
+    dirs = [(rd.name[len("round"):], rd) for rd in sorted(root.glob("round*"))] + sorted((extra or {}).items())
+    for r, rd in dirs:
         if not rd.is_dir():
             continue
-        r = rd.name[len("round"):]
         for inst_dir in sorted(rd.iterdir()):
             if not inst_dir.is_dir():
                 continue
@@ -82,7 +87,7 @@ def build(name, data):
     A = data["analysis"][key]
     direction = A["metric"].get("direction", "max")
     canon = {(q["left"], q["right"]): q for q in A["pairs"]}
-    by_round = _collect(*spec)
+    by_round = _collect(*spec, extra=EXTRA_ROUNDS.get(name))
     rounds = sorted(by_round)
     pairs = []
     for left, right in PAIRS:

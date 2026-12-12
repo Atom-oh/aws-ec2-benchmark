@@ -4,6 +4,8 @@
 """
 import importlib.util
 import json
+import re
+import statistics
 
 import analysis
 from common import PRICE
@@ -19,6 +21,37 @@ def _load_script(fname):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+DIAG = BASE_DIR / "results" / "kafka-diag" / "sockside"
+FAR_RTT_US = 400  # 연결 RTT 최소값 분포가 ~0.2ms / ~0.6ms 두 무리로 갈린다 — 그 사이
+
+
+def diagnosis():
+    """베이스라인 고지연 진단(scripts/kafka-diag-sockside.sh): 같은 브로커 호스트에서 소켓 버퍼 4조합 비교.
+    호스트를 연결 RTT로 가깝다/멀다로 나누고, 조합별 produce MB/s·평균 지연 중앙값을 낸다."""
+    if not DIAG.is_dir():
+        return None
+    hosts = {}
+    for lp in DIAG.glob("round*/*/*-run*.log"):
+        t = lp.read_text(errors="replace")
+        g = lambda k: (re.search(rf"^{k}:\s*([\d.]+)", t, re.M) or [None, None])[1]
+        if not g("PRODUCE_MB_PER_SEC"):
+            continue
+        h = hosts.setdefault((lp.parts[-3], lp.parts[-2]), {"rtt": [], "runs": {}})
+        h["rtt"].append(float(g("CONNECT_RTT_US_MIN")))
+        h["runs"].setdefault(lp.name.split("-run")[0], []).append((float(g("PRODUCE_MB_PER_SEC")), float(g("PRODUCE_LAT_AVG_MS"))))
+    groups = {}
+    for h in hosts.values():
+        key = "far" if statistics.median(h["rtt"]) > FAR_RTT_US else "near"
+        g = groups.setdefault(key, {"hosts": 0, "rtt": [], "variants": {}})
+        g["hosts"] += 1
+        g["rtt"] += h["rtt"]
+        for v, runs in h["runs"].items():
+            g["variants"].setdefault(v, []).extend(runs)
+    return {k: {"hosts": g["hosts"], "rtt_us": round(statistics.median(g["rtt"])),
+                "variants": {v: {"mb": round(statistics.median(x[0] for x in r), 1), "lat_ms": round(statistics.median(x[1] for x in r), 1), "n": len(r)}
+                             for v, r in g["variants"].items()}} for k, g in groups.items()}
 
 
 def build():
@@ -58,4 +91,5 @@ def build():
         "max_produce_mb": {"label": "Kafka produce (포화, 8-way 무압축)", "unit": "MB/s", "direction": "max", "memory_sensitive": True}}, PRICE)
     for _n, _r in summaries.items():
         data["instances"][_n]["r"] = _r
+    data["diagnosis"] = diagnosis()
     return data
