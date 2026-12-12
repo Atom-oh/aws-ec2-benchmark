@@ -140,7 +140,8 @@ run_instance(){
 
   if [ "$ok" != done ]; then
     log "${RED}서버 기동 실패${NC}: $instance — $(echo "$out" | tail -1)"
-    kubectl delete deployment,service -n "$NAMESPACE" "${NAME}-remote-${safe}" --ignore-not-found >/dev/null 2>&1
+    # PVC도 함께(남으면 다음 시도가 반쯤 초기화된 데이터 디렉터리를 재사용한다 — 2026-12 MySQL 스모크)
+    kubectl delete deployment,service,configmap,pvc -n "$NAMESPACE" -l "app=${APP_LABEL},instance-type=${instance}" --ignore-not-found >/dev/null 2>&1
     return
   fi
 

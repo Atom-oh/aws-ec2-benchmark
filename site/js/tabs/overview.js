@@ -17,6 +17,7 @@ const BENCHMARKS = [
   'kafka',
   'clickhouse',
   'postgres',
+  'mysql',
   'web',
   'springboot-memory',
 ];
@@ -35,6 +36,7 @@ const BENCHMARK_LABELS = {
   kafka: 'Kafka',
   clickhouse: 'ClickHouse',
   postgres: 'PostgreSQL',
+  mysql: 'MySQL',
   web: '웹 프레임워크',
   'springboot-memory': '웹 · Spring Boot 메모리',
 };

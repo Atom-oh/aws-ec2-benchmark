@@ -1,0 +1,134 @@
+# MySQL 서버 (OLTP 원격 벤치마크, 2026-12) — 대상 인스턴스에 서버만 단독 배포, sysbench 클라이언트는
+# benchmarks/mysql/mysql-benchmark-remote.yaml로 benchmark-client 노드풀(c6in.2xlarge)에서 실행. PostgreSQL(pgbench)과 같은 설계.
+# 실행기: scripts/generate-cache-remote-benchmark.sh mysql <이 파일> <클라이언트> mysql-remote-server 5
+#
+# placeholder: INSTANCE_SAFE / ${INSTANCE_TYPE} / ${AZ}
+# - 메모리: innodb_buffer_pool_size = RAM 50%(RAM 비례, pod memory limit 미설정). 데이터 세트(sysbench 10 테이블 × 100만 행 ≈ 2.4GB)는
+#   C(8GiB, 버퍼 풀 ~3.9GB)에도 들어간다 → 읽기·비동기 커밋은 CPU/메모리 경로, 동기 커밋만 redo fsync(EBS gp3 지연)에 묶인다.
+# - 바이너리 로그 끔(--skip-log-bin): 복제용이라 PostgreSQL 측정(WAL 아카이브 없음)과 조건을 맞춘다.
+# - 스토리지: gp3-clickhouse(16000 IOPS / 1000MB/s). PVC 루트의 lost+found 때문에 datadir은 하위 디렉터리(초기화가 빈 디렉터리를 요구).
+# - 인증: 클라이언트 sysbench가 MariaDB 10.1 클라이언트 라이브러리라 caching_sha2_password·TLS를 못 쓴다 →
+#   mysql_native_password 사용자(sb)와 TLS 끔. ClusterIP 전용, 벤치마크 일회용 DB.
+# - 서버 CPU: MySQL엔 PostgreSQL의 COPY FROM PROGRAM이 없어, 같은 컨테이너의 백그라운드 루프가 /proc/stat(노드 전체)을
+#   secure_file_priv 디렉터리에 0.2초마다 복사하고 클라이언트가 LOAD_FILE로 읽는다.
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-data-INSTANCE_SAFE
+  namespace: benchmark
+  labels:
+    app: mysql-remote-server
+    instance-type: "${INSTANCE_TYPE}"
+spec:
+  storageClassName: gp3-clickhouse
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql-remote-INSTANCE_SAFE
+  namespace: benchmark
+  labels:
+    app: mysql-remote-server
+    benchmark: mysql-remote
+    instance-type: "${INSTANCE_TYPE}"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate   # RWO PVC 단일 replica
+  selector:
+    matchLabels:
+      app: mysql-remote-server
+      instance-type: "${INSTANCE_TYPE}"
+  template:
+    metadata:
+      labels:
+        app: mysql-remote-server
+        benchmark: mysql-remote
+        instance-type: "${INSTANCE_TYPE}"
+    spec:
+      nodeSelector:
+        node.kubernetes.io/instance-type: "${INSTANCE_TYPE}"
+        topology.kubernetes.io/zone: "${AZ}"
+      tolerations:
+        - key: "benchmark"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - key: benchmark
+                    operator: Exists
+              topologyKey: "kubernetes.io/hostname"
+      containers:
+        - name: mysql
+          image: public.ecr.aws/docker/library/mysql:8.4
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              value: bench
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              MEM_MB=$(( $(grep MemTotal /proc/meminfo | awk '{print $2}') / 1024 ))
+              BP=$(( MEM_MB * 50 / 100 ))
+              echo "INSTANCE: ${INSTANCE_TYPE} MEM_MB=${MEM_MB} innodb_buffer_pool_size=${BP}MB"
+              mkdir -p /var/lib/mysql-files /docker-entrypoint-initdb.d
+              cat > /docker-entrypoint-initdb.d/sb.sql <<'SQL'
+              CREATE USER 'sb'@'%' IDENTIFIED WITH mysql_native_password BY 'sb';
+              GRANT ALL PRIVILEGES ON *.* TO 'sb'@'%';
+              CREATE DATABASE sbtest;
+              SQL
+              ( while true; do cat /proc/stat > /var/lib/mysql-files/.stat.tmp && chmod 644 /var/lib/mysql-files/.stat.tmp \
+                  && mv /var/lib/mysql-files/.stat.tmp /var/lib/mysql-files/stat; sleep 0.2; done ) &
+              exec docker-entrypoint.sh mysqld \
+                --datadir=/var/lib/mysql-pvc/data --skip-log-bin --mysql-native-password=ON --tls-version='' \
+                --max-connections=500 --innodb-buffer-pool-size=${BP}M --innodb-redo-log-capacity=4G \
+                --innodb-io-capacity=2000 --innodb-io-capacity-max=4000 \
+                --innodb-flush-log-at-trx-commit=1 --secure-file-priv=/var/lib/mysql-files
+          ports:
+            - containerPort: 3306
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql-pvc
+          resources:
+            requests:
+              cpu: "2"
+              memory: "2Gi"
+          readinessProbe:
+            exec:
+              # root는 caching_sha2_password라 TLS를 끈 TCP로는 인증이 거부된다("requires secure connection") → 클라이언트와 같은 sb 계정·TCP 경로
+              command: ["mysqladmin", "ping", "-h", "127.0.0.1", "-usb", "-psb", "--silent"]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            # 부하 중 CPU 포화로 probe가 늦으면 Service 엔드포인트에서 빠진다(PostgreSQL 2026-12 교훈) — 넉넉하게.
+            timeoutSeconds: 10
+            failureThreshold: 120
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: mysql-data-INSTANCE_SAFE
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-remote-INSTANCE_SAFE
+  namespace: benchmark
+  labels:
+    app: mysql-remote-server
+    instance-type: "${INSTANCE_TYPE}"
+spec:
+  selector:
+    app: mysql-remote-server
+    instance-type: "${INSTANCE_TYPE}"
+  ports:
+    - port: 3306
+      targetPort: 3306
+  type: ClusterIP
