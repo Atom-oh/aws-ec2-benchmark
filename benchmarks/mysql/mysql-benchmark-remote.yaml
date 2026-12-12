@@ -1,0 +1,154 @@
+# sysbench 클라이언트 (MySQL OLTP 원격 벤치마크, 2026-12) — benchmark-client 노드풀(c6in.2xlarge, 8 vCPU)에서 서버와 같은 AZ.
+# PostgreSQL(pgbench, postgres-benchmark-remote.yaml)과 같은 설계: 64 클라이언트, 회차마다 단일 연결 지연과 서버 CPU 기록.
+# placeholder(실행기 generate-cache-remote-benchmark.sh가 치환): JOB_NAME / SERVICE_NAME / SERVER_APP_LABEL /
+#   INSTANCE_SAFE / ${INSTANCE_TYPE} / RUN_NUM
+# 흐름: (최초 회차) sysbench prepare 10 테이블 × 100만 행 → 회차마다 point select 워밍업 30s → 측정 3종 각 60s
+#   SELECT : oltp_point_select (기본키 조회 1건/트랜잭션 — pgbench -S 대응)
+#   ASYNC  : oltp_read_write, innodb_flush_log_at_trx_commit=2 (커밋이 redo fsync를 기다리지 않음 → CPU 경로, 기본 지표)
+#   SYNC   : oltp_read_write, innodb_flush_log_at_trx_commit=1 (커밋마다 redo fsync → EBS gp3 지연이 상한)
+# 공통: --threads 64 --rand-type uniform, prepared statement(sysbench 기본 auto). 이미지 benchmark/sysbench(amd64, sysbench 1.0 +
+#   MariaDB 10.1 클라이언트 — mysql CLI가 없어 SQL 한 줄 실행·SELECT 1 지연·서버 /proc/stat 읽기도 sysbench Lua로 한다).
+# 로그 계약: INSTANCE / RUN / CLIENT_NODE / RUN_START / SERVER_VERSION / TABLES / INIT_SEC(최초만) / PING_LAT_MS /
+#   <T>_TPS / <T>_QPS / <T>_LAT_MS / <T>_LAT_P95_MS / <T>_ERRORS / <T>_SERVER_CPU_PCT / <T>_CLIENT_CPU_PCT /
+#   <T>_CPU_{USER,SYS,IRQ,STEAL,IDLE}_PCT / <T>_MS_PER_TX_{USER,SYS,IRQ} / <T>_CTXT_PER_TX / <T>_INTR_PER_TX
+#   (T = SELECT|ASYNC|SYNC, 실패 시 <T>_TPS: FAILED:<rc>) / DB_SIZE_MB / RUN_END / "Benchmark Complete"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: JOB_NAME
+  namespace: benchmark
+  labels:
+    benchmark: mysql-remote-bench
+    instance-type: "${INSTANCE_TYPE}"
+spec:
+  ttlSecondsAfterFinished: 14400
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        benchmark: mysql-remote-bench
+        instance-type: "${INSTANCE_TYPE}"
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        node-type: benchmark-client
+      tolerations:
+        - key: "benchmark-client"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: SERVER_APP_LABEL
+                  instance-type: "${INSTANCE_TYPE}"
+              topologyKey: "topology.kubernetes.io/zone"
+      containers:
+        - name: benchmark
+          image: 180294183052.dkr.ecr.ap-northeast-2.amazonaws.com/benchmark/sysbench:latest
+          env:
+            - name: CLIENT_NODE
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          resources:
+            requests:
+              cpu: "6"
+              memory: "2Gi"
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -uo pipefail
+              TABLES=10; TSIZE=1000000; CLIENTS=64; DUR=60
+              SB="--db-driver=mysql --mysql-host=SERVICE_NAME --mysql-port=3306 --mysql-user=sb --mysql-password=sb --mysql-db=sbtest"
+              OPT="--tables=${TABLES} --table-size=${TSIZE} --rand-type=uniform"
+              # SQL 한 줄 실행 — 결과 첫 열을 줄마다 Q: 접두로 출력(LOAD_FILE의 여러 줄 값도 줄마다 — 첫 줄에만 붙이면 /proc/stat의 ctxt·intr 줄이 빠진다)
+              cat > /tmp/q.lua <<'LUA'
+              function event()
+                local con = sysbench.sql.driver():connect()
+                local rs = con:query(os.getenv("Q"))
+                if rs ~= nil and rs.nrows ~= nil then
+                  for i = 1, rs.nrows do local row = rs:fetch_row(); print("Q:" .. (tostring(row[1]):gsub("\n", "\nQ:"))) end
+                end
+                con:disconnect()
+              end
+              LUA
+              cat > /tmp/ping.lua <<'LUA'
+              function thread_init() con = sysbench.sql.driver():connect() end
+              function event() con:query("SELECT 1") end
+              function thread_done() con:disconnect() end
+              LUA
+              q(){ Q="$1" sysbench /tmp/q.lua $SB --threads=1 --events=1 --time=0 run 2>&1 | sed -n 's/^Q://p'; }
+
+              # 서버 준비 대기(Service 엔드포인트는 readiness 통과 후에만 생긴다)
+              for i in $(seq 1 300); do [ "$(q 'SELECT 1')" = "1" ] && break; sleep 2; done
+              echo "INSTANCE: ${INSTANCE_TYPE}"
+              echo "RUN: RUN_NUM"
+              echo "CLIENT_NODE: ${CLIENT_NODE}"
+              echo "RUN_START: $(date +%s)"
+              echo "SERVER_VERSION: $(q 'SELECT VERSION()')"
+              echo "SYSBENCH_VERSION: $(sysbench --version)"
+              echo "TABLES: ${TABLES}  TABLE_SIZE: ${TSIZE}  CLIENTS: ${CLIENTS}  DURATION: ${DUR}"
+
+              have=$(q "SELECT COUNT(*) FROM sbtest.sbtest${TABLES}" 2>/dev/null)
+              if [ "$have" != "$TSIZE" ]; then
+                t0=$(date +%s.%N)
+                sysbench oltp_read_write $SB --tables=${TABLES} --table-size=${TSIZE} --threads=4 cleanup > /dev/null 2>&1 || true
+                sysbench oltp_read_write $SB --tables=${TABLES} --table-size=${TSIZE} --threads=4 prepare > /tmp/init.log 2>&1 \
+                  || { echo "INIT: FAILED:$?"; tail -5 /tmp/init.log; }
+                for t in $(seq 1 ${TABLES}); do q "ANALYZE TABLE sbtest.sbtest${t}" > /dev/null; done
+                echo "INIT_SEC: $(awk -v a="$(date +%s.%N)" -v b="$t0" 'BEGIN{printf "%.1f", a-b}')"
+              fi
+
+              # 서버 /proc/stat 스냅숏(서버 컨테이너가 secure_file_priv 디렉터리에 0.2초마다 복사):
+              #   user nice system idle iowait irq softirq steal ctxt intr
+              snap(){ q "SELECT LOAD_FILE('/var/lib/mysql-files/stat')" | awk '/^cpu /{u=$2;n=$3;s=$4;i=$5;w=$6;q=$7;sq=$8;st=$9} /^ctxt/{c=$2} /^intr/{t=$2} END{print u,n,s,i,w,q,sq,st,c,t}'; }
+              cpu(){ awk '/^cpu /{t=0; for(i=2;i<=NF;i++) t+=$i; print t, $5+$6}' /proc/stat; }
+              # <tag> <트랜잭션 수> <스냅숏 전> <스냅숏 후> → 서버 CPU%·범주별 CPU%·트랜잭션당 CPU ms(USER_HZ=100)·문맥 전환·인터럽트
+              breakdown(){
+                awk -v tag="$1" -v tx="$2" -v A="$3" -v B="$4" 'BEGIN{
+                  split(A,a," "); split(B,b," "); for(k=1;k<=10;k++) d[k]=b[k]-a[k]
+                  tot=0; for(k=1;k<=8;k++) tot+=d[k]; if (tot<=0 || tx<=0) { print tag"_SERVER_CPU_PCT: NA"; exit }
+                  usr=d[1]+d[2]; sys=d[3]; irq=d[6]+d[7]; stl=d[8]; idl=d[4]+d[5]
+                  printf "%s_SERVER_CPU_PCT: %.1f\n", tag, (1-idl/tot)*100
+                  printf "%s_CPU_USER_PCT: %.1f\n%s_CPU_SYS_PCT: %.1f\n%s_CPU_IRQ_PCT: %.1f\n%s_CPU_STEAL_PCT: %.1f\n%s_CPU_IDLE_PCT: %.1f\n", tag,usr/tot*100, tag,sys/tot*100, tag,irq/tot*100, tag,stl/tot*100, tag,idl/tot*100
+                  printf "%s_MS_PER_TX_USER: %.4f\n%s_MS_PER_TX_SYS: %.4f\n%s_MS_PER_TX_IRQ: %.4f\n", tag,usr*10/tx, tag,sys*10/tx, tag,irq*10/tx
+                  printf "%s_CTXT_PER_TX: %.2f\n%s_INTR_PER_TX: %.2f\n", tag,d[9]/tx, tag,d[10]/tx }'
+              }
+              echo "PING_LAT_MS: $(sysbench /tmp/ping.lua $SB --threads=1 --time=10 run 2>&1 | awk '/^ +avg:/{print $2; exit}')"
+
+              run(){ # <tag> <sysbench 테스트>
+                local tag=$1 test=$2 A B out rc a ai b bi tps tx
+                read -r a ai < <(cpu); A=$(snap)
+                out=$(sysbench "$test" $SB $OPT --threads=${CLIENTS} --time=${DUR} --report-interval=10 run 2>&1); rc=$?
+                B=$(snap); read -r b bi < <(cpu)
+                echo "--- ${tag} ---"; echo "$out" | grep -E '^\[ *[0-9]+s \]' | sed "s/^/${tag}_/"
+                tps=$(echo "$out" | awk '/^ +transactions:/{gsub(/\(/,"",$3); print $3}')
+                tx=$(echo "$out" | awk '/^ +transactions:/{print $2}')
+                if [ $rc -ne 0 ] || [ -z "$tps" ]; then echo "${tag}_TPS: FAILED:${rc}"; echo "$out" | tail -8; return; fi
+                echo "${tag}_TPS: ${tps}"
+                echo "${tag}_QPS: $(echo "$out" | awk '/^ +queries:/{gsub(/\(/,"",$3); print $3}')"
+                echo "${tag}_LAT_MS: $(echo "$out" | awk '/^ +avg:/{print $2; exit}')"
+                echo "${tag}_LAT_P95_MS: $(echo "$out" | awk '/95th percentile:/{print $3; exit}')"
+                echo "${tag}_ERRORS: $(echo "$out" | awk '/^ +ignored errors:/{print $3}')"
+                echo "${tag}_CLIENT_CPU_PCT: $(awk -v dt=$((b-a)) -v di=$((bi-ai)) 'BEGIN{ if (dt>0) printf "%.1f", (1-di/dt)*100; else print "NA" }')"
+                breakdown "$tag" "$tx" "$A" "$B"
+              }
+
+              sysbench oltp_point_select $SB $OPT --threads=${CLIENTS} --time=30 run > /dev/null 2>&1 || true
+              echo "Warmup complete"
+              run SELECT oltp_point_select
+              q "SET GLOBAL innodb_flush_log_at_trx_commit=2" > /dev/null
+              echo "ASYNC_FLUSH: $(q 'SELECT @@innodb_flush_log_at_trx_commit')"
+              run ASYNC oltp_read_write
+              q "SET GLOBAL innodb_flush_log_at_trx_commit=1" > /dev/null
+              echo "SYNC_FLUSH: $(q 'SELECT @@innodb_flush_log_at_trx_commit')"
+              run SYNC oltp_read_write
+
+              echo "DB_SIZE_MB: $(q "SELECT ROUND(SUM(data_length+index_length)/1048576) FROM information_schema.tables WHERE table_schema='sbtest'")"
+              echo "RUN_END: $(date +%s)"
+              echo "===== Benchmark Complete ====="

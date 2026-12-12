@@ -27,7 +27,7 @@ EKS EC2 Node Benchmark - 다양한 EC2 인스턴스 타입(5세대~8세대, 54�
 - ⚠️ 브로커 설정 확인 시 `grep -m1 'socket.receive.buffer.bytes = '`는 알파벳순 설정 덤프에서 `replica.socket...`(65536)을 먼저 잡는다 →
   줄 시작 고정(`^\s+socket\.receive...`). sockbuf 로그 헤더의 `log:65536`은 이 오류(실제 -1 적용은 sockside에서 확인).
 
-### PostgreSQL OLTP 벤치마크 (신규, `#postgres`)
+### PostgreSQL OLTP 벤치마크 (`#postgres`)
 - PostgreSQL 18.6(`public.ecr.aws/docker/library/postgres:18.6-bookworm`) 서버 단독 + pgbench 클라이언트(c6in.2xlarge, 같은 AZ).
   scale 100(~1.5GB), shared_buffers 25%, 64 클라이언트·6 스레드·prepared, 30s 워밍업 → 읽기 전용 / TPC-B 비동기 커밋(기본 지표) /
   TPC-B 동기 커밋 각 60s × 5회. 실행: `SERVER_READY_TIMEOUT=600 JOB_TIMEOUT=2400 MAX_PARALLEL=10 generate-cache-remote-benchmark.sh postgres
@@ -60,6 +60,33 @@ EKS EC2 Node Benchmark - 다양한 EC2 인스턴스 타입(5세대~8세대, 54�
   세 Graviton 세대가 같았다. 마이크로아키텍처 원인은 미확인. 탭 'Graviton3는 왜…' 절(`envelope.g3diag`).
   템플릿 함정: Kubernetes가 command 안의 `$$`를 `$`로 줄여 PL/pgSQL `$$` 인용이 깨진다 → `$f$` 태그 사용.
 - 8세대 짝 호스트 3대 재측정(2026-12-12, 6종 × 라운드 A/B/C × 5회 = 90회, 실패 0, `results/hostcheck/postgres/`): 3호스트 종합 c 0.95→**0.91**(세 라운드 모두 Intel 우위), m 0.94→**0.97(비슷)**(라운드 A만 m8i가 가까운 호스트 0.25ms에 붙어 CPU 99.7%·15,259 TPS·0.87, '비슷'이 나온 B/C는 m8i가 먼 호스트에서 CPU 93~98%로 덜 포화된 라운드 — 포화 기준이면 Intel 우위 쪽), r 1.04→1.00(모두 비슷). 같은 먼 배치(~0.45ms)에서 Graviton4는 서버 CPU 97~99.7%로 포화되지만 Intel 8세대(c8i·r8i·m8i B/C)는 86~98%에 머문다 — 64 클라이언트도 Intel을 완전히 포화시키지 못하므로 Intel 값은 하한에 가깝다(Intel 우위 방향은 유지).
+
+### MySQL OLTP 벤치마크 (신규, `#mysql`)
+- MySQL 8.4 LTS(`public.ecr.aws/docker/library/mysql:8.4`, 8.4.13) 서버 단독 + sysbench 1.0.17 클라이언트(c6in.2xlarge, 같은 AZ) — PostgreSQL과
+  같은 원격 설계(64 스레드, 회차마다 `PING_LAT_MS`·서버 CPU 사용자/커널/인터럽트·문맥 전환). buffer pool = RAM 50%, `--skip-log-bin`, 10 테이블 × 100만 행
+  (~2.3GB), uniform, 30s 워밍업 → 기본키 조회(point_select) / 읽기·쓰기 비동기 커밋(`innodb_flush_log_at_trx_commit=2`, 기본 지표) / 동기 커밋(=1) 각 60s × 5회.
+  서버 /proc/stat은 서버 컨테이너가 0.2초마다 `/var/lib/mysql-files/stat`로 복사하고 클라이언트가 `LOAD_FILE`로 읽는다.
+  실행: `SERVER_READY_TIMEOUT=600 JOB_TIMEOUT=2400 MAX_PARALLEL=10 generate-cache-remote-benchmark.sh mysql benchmarks/mysql/mysql-server-remote.yaml
+  benchmarks/mysql/mysql-benchmark-remote.yaml mysql-remote-server 5`(56종 2시간 12분).
+- 결과(2026-12-12, 280회, 오류 0, 지표 = 비동기 커밋 회차 중앙값): 최고 m9g 5,509 TPS, 최저 m5a 874. 서버 CPU는 비동기 커밋 280회 모두 ≥95%(최저 95.8%),
+  동기 커밋도 7회만 미달(최저 90.2%) — PostgreSQL과 달리 동기 커밋도 CPU가 상한. **기본키 조회는 45회 미달(최저 62.2%, 8세대·Graviton5 등 11종, 단일 연결 지연
+  ≥0.23ms)** — 질의 1건 트랜잭션이라 64 연결로도 왕복에 묶여 그 인스턴스 값은 하한(m9g 183k TPS는 클라이언트 CPU 70%라 클라이언트도 상한 후보).
+- **PostgreSQL과 판정이 반대**: Graviton ÷ Intel 가격 대비 성능 6세대 c 1.03·m 1.08·r 1.02, 7세대 c 0.99·m 1.19·r 1.19, 8세대 c 1.34·m 1.40·r 1.36,
+  Graviton5 c9g/c8i 1.92·m9g/m8i 2.12 — 11짝 중 9짝이 PostgreSQL과 판정이 다르고 MySQL ÷ PostgreSQL 비율은 모든 짝에서 1.11~2.00(MySQL 쪽이 Graviton에 유리).
+  Graviton3 ÷ Graviton2 처리량 MySQL 1.34~1.49 vs PostgreSQL 본측정 0.98~1.06(같은 세션 진단 c7g/c6g 1.15). 6·7세대 MySQL 짝(0.99~1.19)은
+  호스트 하나·판정 경계(0.85~1.15) 안이라 판정이 흔들릴 수 있다 — 확실한 차이는 8세대·Graviton5 짝.
+- **Graviton3 커널 시간 교차 검증**: c7g ÷ c6g 트랜잭션당 커널 시간 단축이 MySQL 읽기·쓰기 1.33배(사용자 1.40배)인데 원격 PostgreSQL TPC-B는 1.12배(사용자 1.21배),
+  서버 안 PostgreSQL(네트워크 없음) 0.98배 → 같은 네트워크 경로에서 MySQL 커널 시간은 줄어 "Graviton3 커널 네트워크 경로" 설명을 지지하지 않는다. 단 사용자 시간도
+  함께 차이 나고(1.40 vs 1.21), MySQL c6g(0.10ms)·c7g(0.47ms)는 호스트 하나씩·배치가 달라 확정은 아님(프로세스 vs 스레드 모델 등 원인은 가설). 기본키 조회 트랜잭션당 문맥 전환은 같은 6종에서 MySQL 1.13~1.24회, PostgreSQL 1.09~1.11회로 비슷(MySQL 56종 전체 1.09~1.66). MySQL은 본측정, PostgreSQL은 진단 세션 값.
+- 같은 프로세서 안 최대 20%(Ice Lake m6in 1,547 vs 나머지 ~1,800), Sapphire Rapids c7i 2,577 vs m7i 2,182(1.18배, 둘 다 먼 배치 — 신뢰도 경고). 7세대 c/m 판정
+  (0.99 vs 1.19)은 어느 Intel 호스트를 짝으로 쓰느냐에 달렸다. analysis.py는 짝 **양쪽**이 이상치일 때만 판정을 보류하므로 c7g/c7i·m7g/m7i는 보류되지 않는다.
+  8세대 짝은 1.34~1.40이라 판정 경계(0.85~1.15) 밖 — 호스트 3대 재측정 대상 아님.
+- 공용 렌더러: 포화·배치 점검 절을 `site/js/report.js` `placementReport()`로 옮겼고(PostgreSQL·MySQL 공용), 문장은 데이터로 갈린다(기준 미달 ≤10%면 '포화',
+  아니면 PostgreSQL식 'fsync가 상한' 문장). MySQL 탭 'PostgreSQL과 같은 결론일까요?' 절은 `loadData('postgres')`로 짝·세대·CPU 구성을 나란히 그린다.
+- ⚠️ 함정: (1) root는 `caching_sha2_password`라 TLS를 끈 TCP로는 인증 거부("requires secure connection") → readiness probe도 `sb`(mysql_native_password) 계정·
+  127.0.0.1로. (2) sysbench Lua로 여러 줄 결과를 찍을 때 접두사는 **모든 줄**에 붙일 것(`gsub("\n", "\nQ:")`) — 첫 줄만 붙여 문맥 전환 값이 0이 됐다(스모크).
+  (3) 실행기의 서버 기동 실패 정리에 PVC가 빠져 있어 다음 시도가 반쯤 초기화된 데이터 디렉터리를 재사용 → 실패 경로에서 PVC도 삭제하게 수정.
+  (4) datadir은 PVC 루트가 아닌 하위 디렉터리(`lost+found`).
 
 ### 같은 클라이언트↔서버 호스트 배치 효과(일반화)
 Kafka(단일 연결, 고정 창)와 pgbench(32 동기 클라이언트)는 같은 현상이다: **동시성이 서버 용량 ÷ 왕복 지연보다 작으면 결과가 CPU가 아니라
@@ -349,6 +376,7 @@ docker/springboot-petclinic/Dockerfile   # full PetClinic app
 | Kafka (램프업, Phase 3) | 54/54 | **54/54** | 1회(8단계) | `kafka-server.yaml` + `kafka-benchmark-ramp.yaml` | `results/kafka-ramp/<instance>/run1.log` |
 | Kafka 베이스라인 (소켓 버퍼 자동 조정) | 56/56 | 56/56 | 5회 | `SOCKET_AUTOTUNE=1 generate-kafka-benchmark.sh` | `results/kafka-autobuf/<instance>/run<N>.log` |
 | PostgreSQL OLTP (pgbench) | 56/56 | 56/56 | 5회 | `benchmarks/postgres/postgres-{server,benchmark}-remote.yaml` | `results/postgres-remote/<instance>/run<N>.log` |
+| MySQL OLTP (sysbench) | 56/56 | 56/56 | 5회 | `benchmarks/mysql/mysql-{server,benchmark}-remote.yaml` | `results/mysql-remote/<instance>/run<N>.log` |
 | PostgreSQL Graviton3 진단 | 6종 | 탭 절 | 2라운드×3회 | `postgres-benchmark-g3diag.yaml` | `results/postgres-g3diag/round<X>/<instance>/run<N>.log` |
 
 ### 알려진 결과 문제
