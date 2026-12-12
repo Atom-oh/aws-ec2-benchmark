@@ -340,3 +340,52 @@ export function standardReport(hostEl, rows, A, cfg = {}) {
     scen.map((q) => `<tr><td>${q.name}</td><td>${short(q.left)} / ${short(q.right)}</td><td>${x(q.perf)}</td><td>${q.price == null ? '—' : x(q.price)}</td><td><strong>${x(q.ppd)}</strong></td><td>${verdictBadge(q.verdict)}</td></tr>`).join('')}</tbody></table></div>`;
   return { destroy() { handles.forEach((h) => h && h.destroy && h.destroy()); hostEl.innerHTML = ''; } };
 }
+
+// 원격 DB 벤치마크(PostgreSQL·MySQL) 공통: 서버 CPU 포화 점검 + 같은 프로세서 안 호스트 배치 효과(parsers/postgres.py placement()).
+// opts: tagLabels({select,rw,rw_sync}) · rwLabel(같은 프로세서 표의 지표 이름) · syncCause(동기 커밋이 기다리는 것) · nearNote · tailNote
+export function placementReport(el, P, opts = {}) {
+  const TAG_LABEL = opts.tagLabels || {};
+  const shortProc = (p) => p.replace(/^AWS | Processor$/g, '').replace(/^Intel Xeon (Scalable )?/, 'Intel ');
+  const pct = (v) => `${fmt(v * 100, 0)}%`;
+  if (!el) return;
+  if (!P || !P.groups) { el.closest('section')?.remove(); return; }
+  const S = P.saturation;
+  const satRows = Object.entries(S).map(([k, x]) => `<tr><td>${TAG_LABEL[k] || k}</td><td>${fmt(x.median, 1)}%</td><td>${fmt(x.min, 1)}%</td><td>${x.below} / ${x.n}</td><td>${x.low_instances.map((n) => n.replace('.xlarge', '')).join(', ') || '—'}</td></tr>`).join('');
+  const bandName = (b) => b;
+  const grpRows = P.groups.map((g) => `<tr><td><strong>${shortProc(g.processor)}</strong></td><td>${pct(g.spread)}</td><td>${g.near_over_far == null ? '—' : pct(g.near_over_far)}</td><td>${
+    g.members.map((m) => `${m.name.replace('.xlarge', '')} ${fmt(m.tps)} <span class="caption">(${bandName(m.band)} ${fmt(m.ping_ms, 2)}ms · CPU ${fmt(m.server_cpu, 1)}%)</span>`).join('<br>')
+  }</td></tr>`).join('');
+  const sync = S.rw_sync, rw = S.rw;
+  const nf = P.groups.filter((g) => g.near_over_far != null && g.near_over_far > 0.05).map((g) => shortProc(g.processor));
+  // 문장은 데이터로 갈린다(PostgreSQL: 동기 커밋이 fsync에 묶임 / MySQL: 동기 커밋도 CPU 포화)
+  const few = (x) => x.below <= Math.max(1, x.n * 0.1);
+  const maxSpread = Math.max(0, ...P.groups.map((g) => g.spread || 0));
+  const inBand = P.groups.filter((g) => {
+    const by = {};
+    g.members.forEach((m) => { (by[m.band] = by[m.band] || []).push(m.tps); });
+    return Object.values(by).some((v) => v.length > 1 && Math.max(...v) / Math.min(...v) - 1 > 0.05);
+  }).map((g) => shortProc(g.processor));
+  const sel = S.select;
+  const selLabel = TAG_LABEL.select || '읽기 전용';
+  const code = selLabel.charCodeAt(selLabel.length - 1) - 0xac00;
+  const selTopic = `${selLabel}${code >= 0 && code < 11172 && code % 28 === 0 ? '는' : '은'}`;
+  const recs = [
+    sel && (few(sel)
+      ? `${selTopic} ${sel.n}회 중 ${sel.below}회만 서버 CPU ${P.sat_pct}% 미만(최저 ${fmt(sel.min, 1)}%)입니다.`
+      : `${selTopic} ${sel.n}회 중 ${sel.below}회가 서버 CPU ${P.sat_pct}% 미만(최저 ${fmt(sel.min, 1)}%)입니다. 기준 미달 인스턴스(${sel.low_instances.map((n) => n.replace('.xlarge', '')).join(', ')})는 ${sel.low_ping_min != null ? `모두 단일 연결 지연 ${fmt(sel.low_ping_min, 2)}ms 이상이고, ` : ''}트랜잭션이 짧아 64 연결로도 서버 CPU가 남았습니다 — 클라이언트 왕복(또는 가장 빠른 인스턴스에서는 클라이언트 처리량)이 상한이므로 이 지표의 그 인스턴스 값은 하한입니다.`),
+    rw.below === 0
+      ? `비동기 커밋은 ${rw.n}회 모두 서버 CPU ${P.sat_pct}% 이상(최저 ${fmt(rw.min, 1)}%)이라, 모든 인스턴스가 포화 상태에서 비교됐습니다.`
+      : `비동기 커밋은 ${rw.n}회 중 ${rw.below}회가 서버 CPU ${P.sat_pct}% 미만(최저 ${fmt(rw.min, 1)}%)${few(rw) ? '이라, 거의 모든 인스턴스가 포화 상태에서 비교됐습니다' : '입니다 — 기준 미달 인스턴스는 CPU가 아니라 왕복 지연에 묶였을 수 있습니다'}. ${rw.low_ping_min != null ? `기준에 못 미친 회차는 모두 단일 연결 지연이 ${fmt(rw.low_ping_min, 2)}ms 이상인 먼 배치였습니다.` : ''}`,
+    few(sync)
+      ? `동기 커밋도 ${sync.below === 0 ? `${sync.n}회 모두 기준 이상` : `${sync.n}회 중 ${sync.below}회만 기준 미달`}(최저 ${fmt(sync.min, 1)}%)이라 CPU가 상한입니다 — 커밋마다 기다리는 ${opts.syncCause || 'fsync'}가 처리량을 묶지 않았습니다.`
+      : `동기 커밋은 ${sync.n}회 중 ${sync.below}회가 기준 미달(최저 ${fmt(sync.min, 1)}%)입니다. 빠른 인스턴스일수록 CPU가 남고 커밋마다 기다리는 ${opts.syncCause || 'fsync'}(EBS 쓰기 지연)가 상한이 되므로, 이 지표는 프로세서가 아니라 볼륨 지연을 많이 잽니다.`,
+    maxSpread > 0.05
+      ? `CPU가 포화돼도 같은 프로세서끼리 TPS가 최대 ${pct(maxSpread)} 벌어집니다. ${nf.length ? `${nf.join(', ')}에서는 클라이언트와 가까운 호스트에 놓인 인스턴스가 더 높았지만${opts.nearNote || '(배치와 인스턴스 변형·호스트가 겹쳐 있어 배치 효과만으로 보기는 어렵습니다)'}, ` : ''}${inBand.length ? `같은 배치 안에서도 차이가 나는 프로세서(${inBand.join(', ')})가 있어 호스트 자체의 편차도 섞여 있습니다. ` : ''}가격 대비 성능이 0.85~1.15인 짝의 판정은 호스트 하나로 정하기 어렵습니다${opts.tailNote || '.'}`
+      : `같은 프로세서끼리 TPS 차이는 최대 ${pct(maxSpread)}로, 판정 밴드(±5%) 안입니다.`,
+  ];
+  el.innerHTML = `<h4>서버 CPU 포화 (회차별, 기준 ${P.sat_pct}%)</h4>
+  <div class="table-scroll"><table class="report-table"><thead><tr><th>측정</th><th>중앙값</th><th>최저</th><th>기준 미달 회차</th><th>기준 미달 인스턴스</th></tr></thead><tbody>${satRows}</tbody></table></div>
+  <h4 style="margin-top:1.5rem">같은 프로세서 안의 차이 (${opts.rwLabel || '비동기 커밋'}, 회차 중앙값)</h4>
+  <div class="table-scroll"><table class="report-table"><thead><tr><th>프로세서</th><th>최고 ÷ 최저 − 1</th><th>가까운 배치 무리 ÷ 먼 배치 무리 − 1</th><th>인스턴스 TPS (배치 · 단일 연결 지연 · 서버 CPU)</th></tr></thead><tbody>${grpRows}</tbody></table></div>
+  <ul class="recs">${recs.filter(Boolean).map((r) => `<li>${r}</li>`).join('')}</ul>`;
+}

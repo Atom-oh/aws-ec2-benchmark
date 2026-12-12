@@ -2,7 +2,7 @@
 import {
   buildToc, summaryCards, topNBar, metricTabChart, familyChart, genImprovement, priceSection, resultTable, fmt, loadData, get,
 } from '../shared.js';
-import { standardReport, scenario } from '../report.js';
+import { standardReport, scenario, placementReport } from '../report.js';
 
 const METRICS = [
   { field: 'rw_tps', label: 'TPC-B 쓰기 (비동기 커밋)', unit: 'TPS', direction: 'max', icon: '✍️' },
@@ -51,38 +51,18 @@ export async function render(root, { rows, envelope }) {
     { field: 'select_client_cpu', label: '클라이언트 CPU (%)', fmt: (v) => fmt(v, 1) },
     { field: 'price', label: '$/hr', fmt: (v) => (v == null ? '—' : `$${v.toFixed(3)}`) },
   ]));
-  placementSection(root.querySelector('[data-slot="placement"]'), envelope.placement);
+  placementReport(root.querySelector('[data-slot="placement"]'), envelope.placement, {
+    tagLabels: { select: '읽기 전용', rw: 'TPC-B 비동기 커밋', rw_sync: 'TPC-B 동기 커밋' },
+    rwLabel: 'TPC-B 비동기 커밋', syncCause: 'WAL fsync',
+    nearNote: '(배치와 인스턴스 변형·호스트가 겹쳐 있어 배치 효과만으로 보기는 어렵습니다 — 아래 Graviton3 진단의 같은 세션 재측정 참고)',
+    tailNote: ' — 8세대 짝은 종합 탭에서 호스트 3대 재측정 값을 함께 보여 줍니다.',
+  });
   g3Section(root.querySelector('[data-slot="g3diag"]'), envelope.g3diag, await otherGenRatios());
   handles.push(buildToc(root));
   return { destroy() { handles.forEach((h) => h && h.destroy && h.destroy()); } };
 }
 
-const TAG_LABEL = { select: '읽기 전용', rw: 'TPC-B 비동기 커밋', rw_sync: 'TPC-B 동기 커밋' };
-const shortProc = (p) => p.replace(/^AWS | Processor$/g, '').replace(/^Intel Xeon (Scalable )?/, 'Intel ');
 const pct = (v) => `${fmt(v * 100, 0)}%`;
-
-// 포화 점검 + 같은 프로세서 안 호스트 배치 효과(parsers/postgres.py placement()).
-function placementSection(el, P) {
-  if (!el) return;
-  if (!P || !P.groups) { el.closest('section')?.remove(); return; }
-  const S = P.saturation;
-  const satRows = Object.entries(S).map(([k, x]) => `<tr><td>${TAG_LABEL[k] || k}</td><td>${fmt(x.median, 1)}%</td><td>${fmt(x.min, 1)}%</td><td>${x.below} / ${x.n}</td><td>${x.low_instances.map((n) => n.replace('.xlarge', '')).join(', ') || '—'}</td></tr>`).join('');
-  const bandName = (b) => b;
-  const grpRows = P.groups.map((g) => `<tr><td><strong>${shortProc(g.processor)}</strong></td><td>${pct(g.spread)}</td><td>${g.near_over_far == null ? '—' : pct(g.near_over_far)}</td><td>${
-    g.members.map((m) => `${m.name.replace('.xlarge', '')} ${fmt(m.tps)} <span class="caption">(${bandName(m.band)} ${fmt(m.ping_ms, 2)}ms · CPU ${fmt(m.server_cpu, 1)}%)</span>`).join('<br>')
-  }</td></tr>`).join('');
-  const sync = S.rw_sync, rw = S.rw;
-  const nf = P.groups.filter((g) => g.near_over_far != null && g.near_over_far > 0.05).map((g) => shortProc(g.processor));
-  el.innerHTML = `<h4>서버 CPU 포화 (회차별, 기준 ${P.sat_pct}%)</h4>
-  <div class="table-scroll"><table class="report-table"><thead><tr><th>측정</th><th>중앙값</th><th>최저</th><th>기준 미달 회차</th><th>기준 미달 인스턴스</th></tr></thead><tbody>${satRows}</tbody></table></div>
-  <h4 style="margin-top:1.5rem">같은 프로세서 안의 차이 (TPC-B 비동기 커밋, 회차 중앙값)</h4>
-  <div class="table-scroll"><table class="report-table"><thead><tr><th>프로세서</th><th>최고 ÷ 최저 − 1</th><th>가까운 배치 무리 ÷ 먼 배치 무리 − 1</th><th>인스턴스 TPS (배치 · 단일 연결 지연 · 서버 CPU)</th></tr></thead><tbody>${grpRows}</tbody></table></div>
-  <ul class="recs">
-    <li>비동기 커밋은 ${rw.n}회 중 ${rw.below}회만 서버 CPU ${P.sat_pct}% 미만(최저 ${fmt(rw.min, 1)}%)이라, 거의 모든 인스턴스가 포화 상태에서 비교됐습니다. ${rw.low_ping_min != null ? `기준에 못 미친 회차는 모두 단일 연결 지연이 ${fmt(rw.low_ping_min, 2)}ms 이상인 먼 배치였습니다.` : ''}</li>
-    <li>동기 커밋은 ${sync.n}회 중 ${sync.below}회가 기준 미달(최저 ${fmt(sync.min, 1)}%)입니다. 빠른 인스턴스일수록 CPU가 남고 커밋마다 기다리는 WAL fsync(EBS 쓰기 지연)가 상한이 되므로, 이 지표는 프로세서가 아니라 볼륨 지연을 많이 잽니다.</li>
-    <li>CPU가 포화돼도 같은 프로세서끼리 TPS가 벌어집니다. ${nf.length ? `${nf.join(', ')}에서는 클라이언트와 가까운 호스트에 놓인 인스턴스가 더 높았지만(배치와 인스턴스 변형·호스트가 겹쳐 있어 배치 효과만으로 보기는 어렵습니다 — 아래 Graviton3 진단의 같은 세션 재측정 참고), ` : ''}같은 배치 안에서도 차이가 나는 프로세서가 있어 호스트 자체의 편차도 섞여 있습니다. 가격 대비 성능이 0.85~1.15인 짝의 판정은 호스트 하나로 정하기 어렵습니다 — 8세대 짝은 종합 탭에서 호스트 3대 재측정 값을 함께 보여 줍니다.</li>
-  </ul>`;
-}
 
 // Graviton3 진단(parsers/postgres.py g3diag()): 경로별 세대 비율 + 트랜잭션당 CPU 시간 범주별 단축 배수.
 function g3Section(el, G, others) {
