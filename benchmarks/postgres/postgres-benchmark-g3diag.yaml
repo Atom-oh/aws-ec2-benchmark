@@ -1,0 +1,155 @@
+# pgbench Graviton3 진단 클라이언트 (2026-12-12): Graviton2→3 TPS가 거의 같은(c7g/c6g 1.04) 원인을 좁힌다.
+# 본측정과 같은 원격 64 클라이언트(SELECT·비동기 커밋)에 서버 CPU를 범주별(user/sys/irq/steal)로 나누고
+# 트랜잭션당 CPU ms·문맥 전환 수를 남긴다. 서버 안에서 유닉스 소켓 pgbench(네트워크 없음)와 왕복이 거의 없는
+# 서버 연산(순차 스캔 집계·PL/pgSQL 루프, 4 세션)을 대조군으로 함께 잰다. 1회차에 서버 커널·페이지 크기·
+# 취약점 완화·lscpu를 기록한다. 실행: scripts/postgres-g3-diag.sh (결과 results/postgres-g3diag/round<X>/)
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: JOB_NAME
+  namespace: benchmark
+  labels:
+    benchmark: postgres-g3diag-bench
+    instance-type: "${INSTANCE_TYPE}"
+spec:
+  ttlSecondsAfterFinished: 14400
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        benchmark: postgres-g3diag-bench
+        instance-type: "${INSTANCE_TYPE}"
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        node-type: benchmark-client
+      tolerations:
+        - key: "benchmark-client"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: SERVER_APP_LABEL
+                  instance-type: "${INSTANCE_TYPE}"
+              topologyKey: "topology.kubernetes.io/zone"
+      initContainers:
+        - name: wait-for-server
+          image: public.ecr.aws/docker/library/postgres:18.6-bookworm
+          command:
+            - /bin/sh
+            - -c
+            - |
+              until pg_isready -h SERVICE_NAME -U postgres -q; do echo "Waiting for server..."; sleep 2; done
+              echo "Server ready"
+      containers:
+        - name: benchmark
+          image: public.ecr.aws/docker/library/postgres:18.6-bookworm
+          env:
+            - name: CLIENT_NODE
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: PGHOST
+              value: SERVICE_NAME
+            - name: PGUSER
+              value: postgres
+          resources:
+            requests:
+              cpu: "6"
+              memory: "2Gi"
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -uo pipefail
+              SCALE=100; CLIENTS=64; PGB_THREADS=6; DUR=60; LDUR=30
+              echo "INSTANCE: ${INSTANCE_TYPE}"
+              echo "RUN: RUN_NUM"
+              echo "CLIENT_NODE: ${CLIENT_NODE}"
+              echo "RUN_START: $(date +%s)"
+              echo "SERVER_VERSION: $(psql -Atc 'show server_version')"
+              echo "SCALE: ${SCALE}  CLIENTS: ${CLIENTS}  THREADS: ${PGB_THREADS}  DURATION: ${DUR}  LOCAL_DURATION: ${LDUR}"
+
+              have=$(psql -Atc "select count(*) from pgbench_branches" 2>/dev/null || echo 0)
+              if [ "$have" != "$SCALE" ]; then
+                t0=$(date +%s.%N)
+                pgbench -i -s "$SCALE" -q > /tmp/init.log 2>&1 || { echo "INIT: FAILED:$?"; tail -5 /tmp/init.log; }
+                echo "INIT_SEC: $(awk -v a="$(date +%s.%N)" -v b="$t0" 'BEGIN{printf "%.1f", a-b}')"
+                psql -qc "vacuum analyze" >/dev/null
+              fi
+
+              # 서버에서 셸 명령 실행(COPY FROM PROGRAM, trust superuser). 명령은 SQL 문자열 안에 들어가므로 작은따옴표 금지.
+              srv(){ psql -Atq -c "create temp table s(l text); copy s from program '$1'; select l from s"; }
+              if [ "RUN_NUM" = "1" ]; then
+                echo "SRV_UNAME: $(srv 'uname -r')"
+                echo "SRV_PAGESIZE: $(srv 'getconf PAGESIZE')"
+                echo "SRV_THP: $(srv 'cat /sys/kernel/mm/transparent_hugepage/enabled')"
+                echo "SRV_HUGEPAGES_STATUS: $(psql -Atc 'show huge_pages_status')"
+                echo "SRV_SHM_TYPE: $(psql -Atc 'show shared_memory_type')"
+                srv 'grep -r . /sys/devices/system/cpu/vulnerabilities' | sed 's|^/sys/devices/system/cpu/vulnerabilities/|SRV_VULN: |'
+                srv 'lscpu' | sed 's/^/SRV_LSCPU: /'
+                srv 'grep -E "^(Hugepagesize|HugePages_Total|MemTotal)" /proc/meminfo' | sed 's/^/SRV_MEMINFO: /'
+              fi
+
+              # 서버 /proc/stat 스냅숏: user nice system idle iowait irq softirq steal ctxt intr
+              snap(){ srv 'grep -E "^(cpu |ctxt|intr)" /proc/stat' | awk '/^cpu /{u=$2;n=$3;s=$4;i=$5;w=$6;q=$7;sq=$8;st=$9} /^ctxt/{c=$2} /^intr/{t=$2} END{print u,n,s,i,w,q,sq,st,c,t}'; }
+              # <tag> <트랜잭션 수> <스냅숏 전> <스냅숏 후> → 범주별 CPU%와 트랜잭션당 CPU ms(USER_HZ=100)·문맥 전환·인터럽트
+              breakdown(){
+                awk -v tag="$1" -v tx="$2" -v A="$3" -v B="$4" 'BEGIN{
+                  split(A,a," "); split(B,b," "); for(k=1;k<=10;k++) d[k]=b[k]-a[k]
+                  tot=0; for(k=1;k<=8;k++) tot+=d[k]; if (tot<=0 || tx<=0) { print tag"_BREAKDOWN: NA"; exit }
+                  usr=d[1]+d[2]; sys=d[3]; irq=d[6]+d[7]; stl=d[8]; idl=d[4]+d[5]
+                  printf "%s_CPU_USER_PCT: %.1f\n%s_CPU_SYS_PCT: %.1f\n%s_CPU_IRQ_PCT: %.1f\n%s_CPU_STEAL_PCT: %.1f\n%s_CPU_IDLE_PCT: %.1f\n", tag,usr/tot*100, tag,sys/tot*100, tag,irq/tot*100, tag,stl/tot*100, tag,idl/tot*100
+                  printf "%s_MS_PER_TX_USER: %.4f\n%s_MS_PER_TX_SYS: %.4f\n%s_MS_PER_TX_IRQ: %.4f\n", tag,usr*10/tx, tag,sys*10/tx, tag,irq*10/tx
+                  printf "%s_CTXT_PER_TX: %.2f\n%s_INTR_PER_TX: %.2f\n", tag,d[9]/tx, tag,d[10]/tx }'
+              }
+              echo 'SELECT 1;' > /tmp/ping.sql
+              echo "PING_LAT_MS: $(pgbench -n -c 1 -j 1 -T 10 -M prepared -f /tmp/ping.sql 2>&1 | awk '/^latency average = /{print $4}')"
+
+              # 원격(본측정과 같은 조건): 64 클라이언트, 클라이언트 노드 → 서버
+              remote(){ # <tag> <pgbench args...>
+                local tag=$1; shift; local A B out rc tps
+                A=$(snap); out=$(pgbench -c "$CLIENTS" -j "$PGB_THREADS" -M prepared -T "$DUR" "$@" 2>&1); rc=$?; B=$(snap)
+                tps=$(echo "$out" | awk '/^tps = /{print $3}' | tail -1)
+                if [ $rc -ne 0 ] || [ -z "$tps" ]; then echo "${tag}_TPS: FAILED:${rc}"; echo "$out" | tail -5; return; fi
+                echo "${tag}_TPS: ${tps}"
+                echo "${tag}_FAILED: $(echo "$out" | awk '/^number of failed transactions:/{print $5}')"
+                breakdown "$tag" "$(awk -v t="$tps" -v d="$DUR" 'BEGIN{printf "%d", t*d}')" "$A" "$B"
+              }
+              # 서버 안(유닉스 소켓, 네트워크 없음): pgbench를 서버에서 실행 — 클라이언트 CPU도 서버 4코어를 쓴다
+              local_pg(){ # <tag> <환경 접두어> <서버에서 실행할 pgbench 인자(작은따옴표 금지)>
+                local tag=$1 envp=$2 args=$3 A B out tps
+                A=$(snap); out=$(srv "${envp} pgbench -n -h /var/run/postgresql -U postgres -M prepared -T ${LDUR} ${args} postgres 2>&1"); B=$(snap)
+                tps=$(echo "$out" | awk '/^tps = /{print $3}' | tail -1)
+                if [ -z "$tps" ]; then echo "${tag}_TPS: FAILED"; echo "$out" | tail -5; return; fi
+                echo "${tag}_TPS: ${tps}"
+                breakdown "$tag" "$(awk -v t="$tps" -v d="$LDUR" 'BEGIN{printf "%d", t*d}')" "$A" "$B"
+              }
+              # 네트워크·문맥 전환이 거의 없는 서버 연산: 4 세션이 각각 긴 쿼리를 반복(왕복은 쿼리당 1회)
+              echo 'select sum(abalance), count(*) from pgbench_accounts;' > /tmp/seq.sql
+              # $$ 대신 $f$ — Kubernetes가 command 안의 $$를 $로 줄인다
+              echo 'do $f$ declare i int; s bigint := 0; begin for i in 1..2000000 loop s := s + i % 7; end loop; end $f$;' > /tmp/plpg.sql
+              compute(){ # <tag> <script>
+                local tag=$1 f=$2 out tps
+                out=$(PGOPTIONS='-c max_parallel_workers_per_gather=0' pgbench -n -c 4 -j 4 -T "$LDUR" -f "$f" 2>&1)
+                tps=$(echo "$out" | awk '/^tps = /{print $3}' | tail -1)
+                echo "${tag}_TPS: ${tps:-FAILED}"
+              }
+
+              pgbench -c "$CLIENTS" -j "$PGB_THREADS" -M prepared -T 30 -S > /dev/null 2>&1 || true
+              echo "Warmup complete"
+              remote SELECT -S
+              PGOPTIONS='-c synchronous_commit=off' remote ASYNC
+              local_pg LOCAL_S64 '' '-S -c 64 -j 4'
+              local_pg LOCAL_S4 '' '-S -c 4 -j 4'
+              local_pg LOCAL_ASYNC64 'PGOPTIONS=--synchronous_commit=off' '-c 64 -j 4'
+              compute SEQSCAN /tmp/seq.sql
+              compute PLPGSQL /tmp/plpg.sql
+
+              echo "RUN_END: $(date +%s)"
+              echo "===== Benchmark Complete ====="
