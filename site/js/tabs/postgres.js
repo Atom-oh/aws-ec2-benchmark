@@ -46,6 +46,8 @@ export async function render(root, { rows, envelope }) {
     { field: 'select_tps', label: '읽기 전용 (TPS)', fmt },
     { field: 'rw_sync_tps', label: 'TPC-B 동기 (TPS)', fmt },
     { field: 'rw_lat_ms', label: '비동기 지연 (ms)', fmt: (v) => fmt(v, 2) },
+    { field: 'rw_server_cpu', label: '서버 CPU (%)', fmt: (v) => fmt(v, 1) },
+    { field: 'ping_ms', label: '왕복 지연 (ms)', fmt: (v) => fmt(v, 2) },
     { field: 'select_client_cpu', label: '클라이언트 CPU (%)', fmt: (v) => fmt(v, 1) },
     { field: 'price', label: '$/hr', fmt: (v) => (v == null ? '—' : `$${v.toFixed(3)}`) },
   ]));

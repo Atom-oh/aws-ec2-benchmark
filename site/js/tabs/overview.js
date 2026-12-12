@@ -293,7 +293,8 @@ export async function render(root, _data) {
   root.__overviewData = overviewData;
 
   handles.push(verdictMatrix(root, results));
-  hostcheckSection(root, results);
+  // io-threads 변형은 히트맵·랭킹 대상이 아니라 호스트 재측정 절에만 싣는다
+  hostcheckSection(root, [...results, ...(await Promise.all(HOSTCHECK_EXTRA.map((name) => loadData(name))))]);
 
   const loadedCount = results.length;
   const totalInstances = overviewData.canonicalInstanceNames.length;
@@ -409,12 +410,15 @@ function verdictMatrix(root, results) {
   return { destroy() { chart.destroy(); ins.destroy(); } };
 }
 
+const HOSTCHECK_EXTRA = ['redis-io4', 'valkey-io4'];
+const HOSTCHECK_LABELS = { 'redis-io4': 'Redis io-threads 4', 'valkey-io4': 'Valkey io-threads 4' };
+
 // 호스트 3대 재측정 — envelope.hostcheck(scripts/dashboard/hostcheck.py)만 읽는다.
 function hostcheckSection(root, results) {
   const lead = root.querySelector('[data-slot="hostcheck-lead"]');
   const table = root.querySelector('[data-slot="hostcheck-table"]');
   if (!lead || !table) return;
-  const rows = results.flatMap(({ envelope }) => (envelope.hostcheck ? envelope.hostcheck.pairs.map((q) => ({ name: BENCHMARK_LABELS[envelope.benchmark] || envelope.benchmark, label: envelope.hostcheck.label, rounds: envelope.hostcheck.rounds, q })) : []));
+  const rows = results.flatMap(({ envelope }) => (envelope.hostcheck ? envelope.hostcheck.pairs.map((q) => ({ name: BENCHMARK_LABELS[envelope.benchmark] || HOSTCHECK_LABELS[envelope.benchmark] || envelope.benchmark, label: envelope.hostcheck.label, rounds: envelope.hostcheck.rounds, q })) : []));
   if (!rows.length) { root.querySelector('#hostcheck')?.remove(); return; }
   const flip = rows.filter((r) => r.q.canonical && r.q.pooled.verdict !== r.q.canonical.verdict);
   const split = rows.filter((r) => !r.q.round_verdicts_agree);
@@ -422,7 +426,7 @@ function hostcheckSection(root, results) {
   lead.innerHTML = `<p>${rows.length}개 짝 중 ${rows.length - flip.length}개는 호스트 3대를 합친 판정이 원래 판정과 같습니다.${flip.length ? ` 달라진 짝은 <strong>${names(flip)}</strong>입니다.` : ''}${split.length ? ` 라운드(호스트)마다 판정이 갈린 짝은 ${names(split)}로, 이 짝은 어느 한 판정을 단정하기 어렵습니다.` : ' 모든 짝에서 라운드별 판정이 일치했습니다.'}</p>`;
   const allRounds = [...new Set(rows.flatMap((r) => r.rounds))].sort();
   const cell = (q) => (q ? `${xTimes(q.ppd)} <span class="verdict ${verdictCls(q.verdict)}">${q.verdict}</span>` : '—');
-  table.innerHTML = `<div class="table-scroll"><table class="report-table"><thead><tr><th>워크로드</th><th>짝</th><th>원래 판정(호스트 1대)</th>${allRounds.map((r) => `<th>${r.length === 1 ? `라운드 ${r}` : r}</th>`).join('')}<th>3라운드 종합</th></tr></thead><tbody>${
+  table.innerHTML = `<div class="table-scroll"><table class="report-table"><thead><tr><th>워크로드</th><th>짝</th><th>원래 판정(호스트 1대)</th>${allRounds.map((r) => `<th>${r.length === 1 ? `라운드 ${r}` : r}</th>`).join('')}<th>전 라운드 종합</th></tr></thead><tbody>${
     rows.map((r) => `<tr><td><strong>${r.name}</strong><br><span class="caption">${r.label}</span></td><td>${shortName(r.q.left)} / ${shortName(r.q.right)}</td><td>${cell(r.q.canonical)}</td>${
       allRounds.map((rd) => `<td>${cell(r.q.rounds.find((x) => x.round === rd))}</td>`).join('')}<td>${cell(r.q.pooled)}<br><span class="caption">${r.q.rounds.length}라운드 · 범위 ${xTimes(r.q.ppd_min)}~${xTimes(r.q.ppd_max)} · n=${r.q.pooled.n}</span></td></tr>`).join('')
   }</tbody></table></div><p class="caption">셀 = Graviton ÷ Intel 가격 대비 성능과 판정(±5%). 라운드 값은 그 라운드 5회 중앙값끼리, 종합은 전 라운드 회차를 합친 중앙값끼리의 비율입니다. Spring Boot의 C·M 짝은 2026-11~12 같은 세션 재측정을 그대로 씁니다.</p>`;
