@@ -9,6 +9,7 @@ import json
 import sys
 
 from common import SITE_DATA_DIR, build_instances, BASE_DIR
+import hostcheck
 
 EXPECTED_COVERAGE = {
     "sysbench": 54,
@@ -59,6 +60,9 @@ def build_benchmark(name):
         data["headline"]["analysis_key"] = next(iter(data["analysis"]))
     if name in CATEGORY:
         data["headline"]["category"] = CATEGORY[name]
+    hc = hostcheck.build(name, data)  # 8세대 짝 호스트 3대 재측정(있으면)
+    if hc:
+        data["hostcheck"] = hc
     path = SITE_DATA_DIR / f"{name}.json"
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
     expected = EXPECTED_COVERAGE.get(name)
