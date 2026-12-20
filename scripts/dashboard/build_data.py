@@ -30,6 +30,7 @@ EXPECTED_COVERAGE = {
     "springboot-memory": 24,  # C·M·R 6~9세대 기본형+flex(d/n 제외)
     "postgres": 56,
     "mysql": 56,
+    "render": 8,
 }
 
 
@@ -83,6 +84,7 @@ def main():
         "springboot-memory",
         "postgres",
         "mysql",
+        "render",
     ]
     for name in targets:
         build_benchmark(name)

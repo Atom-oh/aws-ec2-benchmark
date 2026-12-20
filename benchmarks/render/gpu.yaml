@@ -1,0 +1,66 @@
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: render-l4
+spec:
+  limits:
+    cpu: "4"
+  disruption:
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 30s
+  template:
+    metadata:
+      labels:
+        render-device: l4
+    spec:
+      expireAfter: 120m
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: benchmark
+      requirements:
+        - key: node.kubernetes.io/instance-type
+          operator: In
+          values: [g6.xlarge]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: [on-demand]
+        - key: topology.kubernetes.io/zone
+          operator: In
+          values: [ap-northeast-2a, ap-northeast-2c]
+      taints:
+        - key: render-l4
+          value: "true"
+          effect: NoSchedule
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: render-l4-plugin
+  namespace: benchmark
+spec:
+  selector:
+    matchLabels: {app: render-l4-plugin}
+  template:
+    metadata:
+      labels: {app: render-l4-plugin}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        karpenter.sh/nodepool: render-l4
+      tolerations:
+        - {key: render-l4, value: "true", effect: NoSchedule}
+      containers:
+        - name: plugin
+          image: nvcr.io/nvidia/k8s-device-plugin:v0.18.0@sha256:2d16df5f3f12081b4bd6b317cf697e5c7a195c53cec7e0bab756db02a06b985c
+          env:
+            - {name: FAIL_ON_INIT_ERROR, value: "true"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - {name: plugins, mountPath: /var/lib/kubelet/device-plugins}
+      volumes:
+        - name: plugins
+          hostPath: {path: /var/lib/kubelet/device-plugins, type: Directory}

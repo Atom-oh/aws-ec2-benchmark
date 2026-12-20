@@ -14,6 +14,12 @@ EKS EC2 Node Benchmark - 다양한 EC2 인스턴스 타입(5세대~8세대, 54�
 
 ## 현재 상태 (2026-12-12)
 
+### Curious 렌더링 (`#render`)
+
+- `benchmarks/render/README.md`의 입력 준비와 GPU 수명 주기 참조. 타입당 단독 Job 안에서 첫 50초를 5회 반복, 5개 구간 동시 렌더와 동시 2건, 별도 직렬 진단을 측정한다.
+- `CURIOUS_ROOT=/path/to/curious bash scripts/generate-render-benchmark.sh`로 CPU 7종, 인자 `g6.xlarge`로 NVIDIA L4를 실행한다. 원본 프로젝트 파일과 영상은 로컬 임시 공간과 Pod 내부에서만 사용한다.
+- `python3 scripts/generate-render-report.py`가 `results/render/*/job.log`와 과거 인코딩 발췌 `video.csv`로 SPA 데이터와 독립 HTML을 함께 갱신한다.
+
 ### Kafka 베이스라인 고지연 원인 확정 + 자동 조정 재측정
 - 진단 3단계: (1) `scripts/kafka-diag-pilot.sh` — 느림/빠름이 타입·AZ·클라이언트가 아니라 **브로커 호스트**를 따라가고, 지연 = producer
   버퍼 대기(record-queue-time). (2) `scripts/kafka-diag-sockbuf.sh` — 느린 호스트는 연결 RTT ~0.6ms, 빠른 호스트 ~0.2ms(12호스트, 전부
@@ -358,6 +364,7 @@ docker/springboot-petclinic/Dockerfile   # full PetClinic app
 (원시데이터 확보와 리포트 반영은 별개 — 위 "리포트 갱신 범위" 참고).
 | 벤치마크 | 원시데이터 | 리포트 | 반복 | 템플릿 | 결과 위치 |
 |----------|------|------|------|--------|-----------|
+| Curious 렌더링 | 8개 Job 로그 | 8종 | 5회 | render/render.yaml | results/render |
 | sysbench CPU | 54/54 | 51/54 | 5회 | `benchmarks/system/sysbench-cpu.yaml` | `results/sysbench-cpu/<instance>/` |
 | sysbench Memory | 54/54 | 51/54 | 5회 | `benchmarks/system/sysbench-memory.yaml` | `results/sysbench-memory/<instance>/` |
 | Redis (2026-01, 폐기) | 54/54 | — | 5회 | `benchmarks/redis/redis-server.yaml` 등(localhost) | `results/redis-old-8.4/<instance>/run<N>.log` |
@@ -887,6 +894,7 @@ done
 |------------|------|--------|
 | `INSTANCE_SAFE` | 인스턴스 타입 (. → -) | `c8i-xlarge` |
 | `${INSTANCE_TYPE}` | 인스턴스 타입 원본 | `c8i.xlarge` |
+| `BATCH_ID`, `NODE_POOL`, `TAINT_KEY`, `RESOURCE_SPEC` | render 실행 ID, 풀, 허용 테인트, GPU 요청 | b20261220, render-l4, render-l4, nvidia.com/gpu=1 |
 | `JOB_NAME` | Job 이름 전체 | `redis-benchmark-c8i-xlarge` |
 | `ARCH` | 아키텍처 | `amd64` 또는 `arm64` |
 
