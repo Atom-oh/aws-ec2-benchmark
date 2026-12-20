@@ -1,0 +1,1218 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Curious 렌더링 · EC2 Benchmark Explorer</title>
+<style>:root {
+    --graviton: #10b981;
+    --intel: #3b82f6;
+    --amd: #ef4444;
+    --bg: #f3f6f8;
+    --card: #ffffff;
+    --text: #18323f;
+    --muted: #64748b;
+    --border: #e2e8f0;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+}
+
+.container { max-width: 1440px; margin: 0 auto; padding: 2rem; }
+
+/* ---------- Navbar (탭) ---------- */
+.navbar {
+    background: #ffffff;
+    padding: 0.75rem 2rem;
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    border-bottom: 1px solid var(--border);
+}
+.navbar-container {
+    max-width: 1440px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+.navbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    text-decoration: none;
+    color: #fff;
+    font-weight: 600;
+    font-size: 1.1rem;
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-family: inherit;
+}
+.navbar-brand:hover { color: var(--graviton); }
+.navbar-links { display: flex; gap: 0.25rem; flex-wrap: wrap; align-items: center; }
+.navbar-links button {
+    color: #526674;
+    background: none;
+    border: none;
+    text-decoration: none;
+    padding: 0.4rem 0.75rem;
+    border-radius: 0.5rem;
+    font-size: 0.85rem;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+.navbar-links button:hover { background: #edf6f3; color: #08745f; }
+.navbar-links button.active { background: #e3f2ed; color: #076b55; font-weight: 700; }
+@media (max-width: 768px) {
+    .navbar { padding: 0.5rem 1rem; }
+    .navbar-links button { padding: 0.3rem 0.5rem; font-size: 0.75rem; }
+}
+
+/* ---------- Hero ---------- */
+header.hero {
+    background: #163c40;
+    color: white;
+    padding: 3rem 2rem;
+    margin-bottom: 2rem;
+    border-radius: 1rem;
+    text-align: left;
+}
+header.hero h1 { font-size: 2.5rem; margin-bottom: 0.5rem; }
+header.hero p { opacity: 0.9; font-size: 1.1rem; }
+header.hero .header-meta { margin-top: 1rem; opacity: 0.8; font-size: 0.9rem; }
+/* Overview 탭만 다크 그라데이션(기존 다크 랜딩의 유일한 계승 요소) */
+header.hero.overview { background: radial-gradient(ellipse at 95% 15%, #25655b 0%, transparent 55%), #122f36; }
+
+/* ---------- Summary cards ---------- */
+.summary-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+}
+.summary-card {
+    background: var(--card);
+    border-radius: 1rem;
+    padding: 1.5rem;
+    border: 1px solid var(--border);
+    box-shadow: 0 2px 4px rgba(24,50,63,0.025);
+}
+.summary-card h3 { color: var(--muted); font-size: 0.875rem; margin-bottom: 0.5rem; }
+.summary-card .value { font-size: 1.75rem; font-weight: 700; }
+.summary-card .detail { color: var(--muted); font-size: 0.875rem; margin-top: 0.25rem; }
+.summary-card .expand-toggle {
+    margin-top: 0.5rem; background: none; border: none; color: var(--intel);
+    font-size: 0.8rem; cursor: pointer; padding: 0;
+}
+.summary-card .expand-body { display: none; margin-top: 0.75rem; font-size: 0.8rem; color: var(--muted); }
+.summary-card .expand-body.open { display: block; }
+
+/* ---------- TOC ---------- */
+.toc { background: var(--card); border-radius: 1rem; padding: 1.5rem; margin-bottom: 2rem; }
+.toc h2 { margin-bottom: 1rem; font-size: 1.25rem; }
+.toc ul { list-style: none; columns: 2; }
+.toc li { margin-bottom: 0.5rem; }
+.toc a { color: var(--intel); text-decoration: none; cursor: pointer; }
+.toc a:hover { text-decoration: underline; }
+@media (max-width: 768px) { .toc ul { columns: 1; } }
+
+/* ---------- Section ---------- */
+.section {
+    background: var(--card);
+    border-radius: 1rem;
+    padding: 2rem;
+    margin-bottom: 2rem;
+    border: 1px solid var(--border);
+    box-shadow: 0 2px 4px rgba(24,50,63,0.025);
+}
+.section h2 {
+    font-size: 1.5rem;
+    margin-bottom: 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 2px solid var(--border);
+}
+.section .description { color: var(--muted); margin-bottom: 1rem; font-size: 0.9rem; }
+
+/* ---------- Charts ---------- */
+.chart-container { position: relative; height: 400px; margin: 1.5rem 0; padding: 1rem; background: #fafbfc; border-radius: 0.75rem; border: 1px solid var(--border); }
+.chart-container.tall { height: 500px; }
+.chart-container.extra-tall { height: 800px; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; }
+@media (max-width: 1200px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+/* ---------- Tabs (가격/메트릭 스위처) ---------- */
+.tab-buttons { display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+.tab-btn { padding: 0.5rem 1rem; border: 1px solid var(--border); background: var(--card); border-radius: 0.5rem; cursor: pointer; font-size: 0.875rem; transition: all 0.2s; font-family: inherit; }
+.tab-btn:hover { background: #f1f5f9; }
+.tab-btn.active { background: #08745f; color: white; border-color: #08745f; }
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+
+.metric-tab {
+    padding: 0.6rem 1.2rem;
+    border: 2px solid var(--border);
+    background: white;
+    border-radius: 0.5rem;
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--muted);
+    transition: all 0.2s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: inherit;
+}
+.metric-tab:hover { border-color: var(--intel); color: var(--intel); background: #eff6ff; }
+.metric-tab.active { background: #08745f; border-color: #08745f; color: white; }
+.metric-tab .tab-icon { font-size: 1rem; }
+
+/* ---------- Legend / Insights / Analysis ---------- */
+.legend-custom { display: flex; gap: 1.5rem; justify-content: center; margin-top: 1rem; flex-wrap: wrap; }
+.legend-item { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
+.legend-color { width: 14px; height: 14px; border-radius: 3px; }
+
+.insights {
+    background: #fffbeb;
+    border-left: 4px solid #f59e0b;
+    padding: 1rem;
+    border-radius: 0 0.5rem 0.5rem 0;
+    margin: 1rem 0;
+    font-size: 0.9rem;
+}
+.insights h4 { color: #92400e; margin-bottom: 0.5rem; }
+.insights ul { margin-left: 1.5rem; color: #78350f; }
+
+.analysis-box { background: #f1f5f9; border-radius: 0.5rem; padding: 1rem; margin-top: 1rem; }
+.analysis-box h4 { margin-bottom: 0.5rem; color: var(--text); }
+
+.warn-box {
+    background: #fee2e2;
+    border-left: 4px solid var(--amd);
+    padding: 1rem;
+    border-radius: 0 0.5rem 0.5rem 0;
+    margin: 1rem 0;
+    font-size: 0.9rem;
+}
+.warn-box h4 { color: #991b1b; margin-bottom: 0.5rem; }
+
+/* ---------- Table ---------- */
+.table-filters { display: flex; gap: 0.75rem; margin-bottom: 1rem; flex-wrap: wrap; }
+.table-filters input, .table-filters select {
+    padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.875rem; font-family: inherit;
+}
+table { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 0.875rem; }
+th, td { padding: 0.5rem 0.75rem; text-align: left; border-bottom: 1px solid var(--border); }
+th { background: #f1f5f9; font-weight: 600; cursor: pointer; user-select: none; white-space: nowrap; }
+th:hover { background: #e2e8f0; }
+th.sort-active::after { content: ' \25BC'; font-size: 0.7em; }
+th.sort-active.asc::after { content: ' \25B2'; font-size: 0.7em; }
+tr:hover { background: #f8fafc; }
+.table-count { color: var(--muted); font-size: 0.85rem; margin-top: 0.5rem; }
+
+/* ---------- Badges ---------- */
+.badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 600; }
+.badge-graviton { background: #d1fae5; color: #065f46; }
+.badge-intel { background: #dbeafe; color: #1e40af; }
+.badge-amd { background: #fee2e2; color: #991b1b; }
+
+/* ---------- Detail modal (redis 인스턴스 상세 — 다른 탭도 필요하면 재사용) ---------- */
+.detail-modal {
+    display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.5); z-index: 2000; align-items: center; justify-content: center;
+}
+.detail-modal.show { display: flex; }
+.detail-content { background: white; border-radius: 1rem; padding: 2rem; max-width: 500px; width: 90%; max-height: 80vh; overflow-y: auto; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25); }
+.detail-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+.detail-header h3 { font-size: 1.25rem; color: var(--text); }
+.close-btn { background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--muted); padding: 0.25rem; }
+.close-btn:hover { color: var(--text); }
+.detail-section { margin-bottom: 1.5rem; }
+.detail-section h4 { font-size: 0.875rem; color: var(--muted); margin-bottom: 0.5rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.detail-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; }
+.detail-item { background: var(--bg); padding: 0.75rem; border-radius: 0.5rem; }
+.detail-item .label { font-size: 0.7rem; color: var(--muted); }
+.detail-item .value { font-size: 1rem; font-weight: 600; color: var(--text); }
+table tr.clickable-row { cursor: pointer; }
+
+/* ---------- Heatmap (Overview) ---------- */
+.heatmap-cell { text-align: center; font-size: 0.8rem; }
+.heatmap-na { color: var(--muted); }
+
+footer { text-align: center; padding: 2rem; color: var(--muted); font-size: 0.875rem; }
+
+@media (max-width: 768px) {
+    .container { padding: 1rem; }
+    header.hero h1 { font-size: 1.5rem; }
+    .chart-container { height: 300px; }
+}
+
+/* Shared layout, comparison controls, and accessible data visualization. */
+button, input, select { font: inherit; }
+h1, h2, h3, .description { overflow-wrap: anywhere; }
+button, a, input, select { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid #168773; outline-offset: 3px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip-link { position: fixed; top: -100px; left: 16px; z-index: 3000; padding: 12px 20px; background: white; color: #076b55; }
+.skip-link:focus { top: 12px; }
+.navbar { padding: 0 2rem; }
+.navbar-container { gap: 0; }
+.navbar-brand { color: var(--text); padding: 18px 0; font-weight: 800; letter-spacing: -.03em; }
+.brand-mark { background: #08745f; color: white; border-radius: 9px; padding: 0 8px; font-size: 25px; }
+.brand-subtitle { font-size: 10px; letter-spacing: .12em; font-weight: 600; color: var(--muted); margin-left: 8px; }
+.navbar-links { flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; padding: 0 0 10px; scrollbar-width: thin; }
+.navbar-links button { white-space: nowrap; padding: 8px 14px; }
+header.hero { padding: 38px 40px; position: relative; overflow: hidden; }
+header.hero h1 { font-size: clamp(1.7rem, 3vw, 2.7rem); letter-spacing: -.045em; line-height: 1.3; margin: 12px 0 16px; }
+header.hero p { font-size: .98rem; color: #d2e4df; }
+.eyebrow { color: #08745f; font-size: 10px; letter-spacing: .16em; font-weight: 750; margin-bottom: 8px; }
+header.hero .eyebrow { color: #90d9bd; }
+header.hero .header-meta { display: flex; gap: 10px; flex-wrap: wrap; opacity: 1; margin-top: 24px; font-size: 12px; color: #d2e4df; }
+.header-meta span { padding: 5px 11px; border: 1px solid #567570; border-radius: 6px; }
+.summary-cards { gap: 16px; }
+.summary-card { border-radius: 12px; padding: 22px 24px; }
+.summary-card h3 { font-weight: 500; }
+.summary-card .value { font-size: 2rem; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.summary-card .detail { font-size: 12px; }
+.winner-cards { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin: 20px 0 0; }
+.winner-cards .value { font-size: 1.35rem; }
+.winner-cards .summary-card { box-shadow: none; background: #f8fafb; }
+.toc { display: flex; align-items: baseline; gap: 24px; padding: 16px 24px; border: 1px solid var(--border); border-radius: 12px; }
+.toc h2 { font-size: 12px; white-space: nowrap; margin: 0; color: var(--muted); }
+.toc ul { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.toc li { margin: 0; font-size: 12px; }
+.toc a { color: #3f5e66; }
+.section { border-radius: 14px; scroll-margin-top: 145px; }
+.section h2 { font-size: 1.3rem; letter-spacing: -.025em; border: 0; padding: 0; margin-bottom: 10px; }
+.section h3 { font-size: .95rem; }
+.section ul { padding-left: 20px; }
+.section .description { font-size: 13px; max-width: 1000px; line-height: 1.8; }
+.chart-container { background: white; padding: 12px; border-color: #e9eef3; }
+.chart-context { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--muted); font-size: 11px; margin: 12px 0; }
+.chart-context .badge { padding: 2px 8px; font-size: 10px; }
+.grid-2 > *, .grid-3 > * { min-width: 0; }
+.metric-tab { font-size: 13px; padding: 8px 14px; border-width: 1px; }
+.tab-btn { font-size: 13px; }
+.comparison-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 18px; background: #f6f9fa; border: 1px solid var(--border); border-radius: 10px; margin-top: 24px; }
+.comparison-controls label { display: flex; flex-direction: column; gap: 6px; font-size: 11px; font-weight: 600; color: #526674; flex: 1 1 130px; }
+.comparison-controls label:first-child { flex-grow: 1.5; }
+.comparison-controls input, .comparison-controls select, .table-filters input, .table-filters select { min-width: 0; min-height: 40px; background: white; color: var(--text); border: 1px solid #d5dfe5; border-radius: 6px; padding: 8px 10px; font-size: 13px; }
+.comparison-controls button { min-height: 40px; }
+.comparison-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 18px 0 10px; font-size: 12px; color: var(--muted); }
+.score-legend { display: flex; align-items: center; gap: 8px; }
+.score-gradient { width: 100px; height: 8px; border-radius: 4px; background: linear-gradient(to right, hsl(169,48%,97%), hsl(169,48%,33%)); }
+.table-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; margin-top: 12px; }
+.table-scroll table { margin-top: 0; }
+table { font-variant-numeric: tabular-nums; }
+th, td { padding: 10px 12px; }
+.heatmap-scroll { max-height: 610px; }
+.heatmap-table { border-collapse: separate; border-spacing: 3px; font-size: 12px; }
+.heatmap-table thead th { position: sticky; top: 0; z-index: 2; background: #f5f8fa; font-size: 11px; padding: 14px 10px; }
+.heatmap-table thead th:first-child { z-index: 4; left: 0; }
+.heatmap-table tbody th { position: sticky; left: 0; z-index: 1; min-width: 152px; background: white; font-size: 12px; cursor: default; }
+.heatmap-table th a { color: #496571; text-decoration: none; }
+.heatmap-table th a:hover { color: #08745f; text-decoration: underline; }
+.heatmap-cell { border: 0; border-radius: 4px; min-width: 68px; font-weight: 650; }
+.heatmap-cell small { font-size: 10px; font-weight: 400; }
+.heatmap-na { background: repeating-linear-gradient(135deg, #f7f9fa, #f7f9fa 4px, #edf1f3 4px, #edf1f3 5px); }
+.instance-arch { display: block; margin-top: 3px; }
+.instance-arch .badge { font-size: 9px; padding: 1px 6px; }
+.empty-state, .loading-state { text-align: center; padding: 48px 20px; color: var(--muted); }
+.loading-state .tab-btn { margin-top: 16px; }
+.loading-bar { display: block; width: 48px; height: 4px; margin: 0 auto 18px; border-radius: 4px; background: #168773; }
+@media (min-width: 1201px) { #ranking .chart-container { height: 580px; } }
+@media (max-width: 768px) {
+    .navbar { padding: 0 16px; }
+    .navbar-brand { padding: 12px 0; }
+    .navbar-links button { padding: 7px 12px; }
+    .container { padding: 20px 14px; }
+    header.hero { padding: 28px 22px; }
+    header.hero h1 { font-size: 1.8rem; }
+    .header-meta { line-height: 1.5; }
+    .summary-cards { grid-template-columns: 1fr; gap: 10px; }
+    .summary-card { padding: 16px 20px; }
+    .summary-card .value { font-size: 1.65rem; }
+    .toc { padding: 16px; gap: 14px; flex-direction: column; }
+    .section { padding: 20px 16px; margin-bottom: 16px; }
+    .comparison-controls { padding: 12px; gap: 10px; }
+    .comparison-controls label { flex-basis: calc(50% - 10px); }
+    .comparison-controls label:first-child { flex-basis: 100%; }
+    .table-filters > * { max-width: 100%; }
+    .heatmap-table tbody th { min-width: 128px; }
+    .chart-container { padding: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+
+/* ---------- 리포트 구조 (js/report.js) ---------- */
+.report-lead p { margin-bottom: 0.75rem; }
+.section h3 { font-size: 1.05rem; margin: 1.5rem 0 0.5rem; }
+.section p { margin-bottom: 0.75rem; }
+.table-scroll { overflow-x: auto; }
+table.report-table { margin-top: 0.5rem; }
+table.report-table th { cursor: default; text-align: left; }
+table.report-table td { font-variant-numeric: tabular-nums; }
+.caption { color: var(--muted); font-size: 0.8rem; text-align: center; margin: 0.4rem 0 1.25rem; }
+.chart-box { position: relative; width: 100%; margin-top: 0.75rem; }
+.verdict { padding: 0.1rem 0.45rem; border-radius: 0.25rem; font-weight: 600; font-size: 0.8rem; white-space: nowrap; }
+.verdict-left { background: #d1fae5; color: #065f46; }   /* Graviton/AMD/flex 우위 */
+.verdict-right { background: #dbeafe; color: #1e40af; }  /* Intel/표준 우위 */
+.verdict-even { background: #e2e8f0; color: #334155; }   /* 비슷 (±band) */
+ul.recs { margin-left: 1.25rem; }
+ul.recs li { margin-bottom: 0.5rem; }
+code { font-size: 0.85em; background: #f1f5f9; padding: 0 0.25rem; border-radius: 0.2rem; overflow-wrap: anywhere; }
+.verdict-hold { background: #fef3c7; color: #92400e; }  /* 같은 프로세서 이상치 — 판정 보류 */
+.verdict-ok { background: #d1fae5; color: #065f46; }    /* 측정 신뢰도 — 경고 없음 */
+.rel-verdict { font-size: 1rem; line-height: 1.6; margin: 0.25rem 0 0.75rem; }
+.rel-verdict .verdict { font-size: 0.9rem; margin-right: 0.35rem; }
+.rel-note { font-size: 0.95rem; line-height: 1.6; margin: 0.5rem 0; }
+.appendix-divider { background: #f8fafc; border-style: dashed; }
+
+/* ---------- 웹 프레임워크 하위 탭 (#web/<stack>) ---------- */
+.subnav { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1.25rem; }
+.subnav a { display: flex; flex-direction: column; padding: 0.55rem 1rem; border: 1px solid var(--border); border-radius: 0.5rem;
+  background: var(--card); color: var(--text); text-decoration: none; font-weight: 600; font-size: 0.9rem; line-height: 1.25; }
+.subnav a span { font-weight: 400; font-size: 0.72rem; color: var(--muted); }
+.subnav a:hover { border-color: #0f766e; }
+.subnav a.active { background: #0f766e; border-color: #0f766e; color: #fff; }
+/* 차트 지표 선택 버튼(메모리 압박 탭 그림 1) */
+.subnav button.subnav-link { padding: 0.4rem 0.85rem; border: 1px solid var(--border); border-radius: 0.5rem; background: transparent;
+  color: inherit; font: inherit; font-size: 0.875rem; cursor: pointer; }
+.subnav button.subnav-link:hover { border-color: #0f766e; }
+.subnav button.subnav-link.active { background: #0f766e; border-color: #0f766e; color: #fff; }
+.stage-pick { display: inline-flex; gap: 0.5rem; align-items: center; font-size: 0.9rem; margin-bottom: 0.5rem; }
+.stage-pick select { padding: 0.3rem 0.5rem; border: 1px solid var(--border); border-radius: 0.375rem; background: transparent; color: inherit; font: inherit; }
+.subnav a.active span { color: #ccfbf1; }
+
+.chart-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
+.ts-controls { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; margin: 0.25rem 0 0.5rem; font-size: 0.9rem; }
+.ts-controls select { margin-left: 0.35rem; padding: 0.3rem 0.5rem; border: 1px solid var(--border); border-radius: 0.375rem; background: transparent; color: inherit; font: inherit; }
+.quad-title { font-size: 0.95rem; margin: 0.75rem 0 0.25rem; }
+.quad-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 1.25rem; }
+@media (max-width: 760px) { .quad-grid { grid-template-columns: 1fr; } }
+.keda-yaml { margin: 0.75rem 0 1rem; } .keda-yaml summary { cursor: pointer; font-weight: 600; }
+.keda-yaml pre { overflow-x: auto; background: #0f172a; color: #e2e8f0; padding: 0.75rem 1rem; border-radius: 0.5rem; font-size: 0.8rem; line-height: 1.5; }
+.noscript-summary { max-width: 960px; margin: 2rem auto; padding: 0 1rem; line-height: 1.7; }
+.variant-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0 0 1rem; }
+.variant-bar .variant-label { font-weight: 600; margin-right: 0.25rem; }
+.variant-bar .caption { flex-basis: 100%; text-align: left; margin: 0.25rem 0 0; }
+
+body {padding: 0;}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+</head>
+<body>
+<main class="container"><header class="hero">
+  <h1>Curious 영상 렌더링</h1>
+  <p>타이어와 설원 · 첫 50초 · 1920 × 1080 · 24 fps · 1,200프레임</p>
+  <div class="header-meta" data-summary></div>
+</header>
+<section class="section">
+  <h2>렌더러 선택</h2>
+  <div class="summary-cards winner-cards" data-picks></div>
+  <p class="description" data-insight></p>
+  <p data-gpu></p>
+  <p class="caption">건당 비용은 실행 중인 서버에 서울 리전 Linux 온디맨드 요금을 적용한 값입니다. 매번 새로 띄우면 최소 60초 과금과 부팅·설치 시간이 추가됩니다. 유휴·EBS·전송 비용은 별도입니다.</p>
+</section>
+<section class="section">
+  <h2>완성 영상 1건과 동시 2건</h2>
+  <p>작업 1건마다 프로세스 5개가 10초씩 나누어 그립니다. 동시 2건은 한 노드에서 프로세스 10개로 두 영상을 완성하기까지의 시간입니다.</p>
+  <div class="table-filters">
+    <select aria-label="렌더 장치 필터" data-filter><option value="">전체 장치</option></select>
+    <select aria-label="비교할 지표" data-metric></select>
+  </div>
+  <div style="height:325px;position:relative"><canvas aria-label="렌더러별 성능과 비용 비교" data-chart></canvas></div>
+  <p data-empty hidden>선택한 장치에서 이 지표를 측정하지 않았습니다.</p>
+  <div data-ranking></div>
+  <p class="caption">시간은 초, 처리량은 시간당 완성 건수입니다. 건당 비용은 USD입니다. 증감률은 단독 처리량 대비 동시 처리량의 변화입니다.</p>
+</section>
+<section class="section">
+  <h2>프레임 생성과 비디오 인코딩</h2>
+  <p>각 구간의 240프레임을 한 프로세스에서 RAM에 담고 같은 RGB 데이터를 FFmpeg에 전달했습니다. 실제 제작에서는 두 단계가 겹치고 5개 구간이 병렬로 진행되므로 아래 두 시간의 합과 전체 시간은 다릅니다.</p>
+  <div style="height:320px;position:relative"><canvas aria-label="직렬 렌더링 단계별 시간" data-stage></canvas></div>
+  <div data-stages></div>
+  <p>CPU는 EGL Mesa llvmpipe와 libx264 veryfast CRF 17, 구간당 인코더 스레드 2개를 사용합니다. GPU는 L4 EGL과 h264_nvenc p4 VBR CQ 17을 사용합니다. 같은 숫자의 CRF와 CQ가 동일 화질을 보장하지 않으므로 파일 크기도 함께 제시합니다.</p>
+</section>
+<section class="section">
+  <h2>한국어 음성 합성</h2>
+  <p>Qwen3-TTS 1.7B CustomVoice · Sohee · 한국어 한 문장 · FP32 SDPA · CPU 2스레드 또는 CUDA. 로드 후 한 번 준비하고 5회 합성했습니다. RTF는 합성 시간 ÷ 생성 음성 길이로, 1보다 작으면 실시간보다 빠릅니다.</p>
+  <p data-voice-pick></p>
+  <div data-speech></div>
+  <p class="caption">같은 문장과 시드에서도 장치별 발화 길이가 달라집니다. 음성 1분당 비용은 RTF × 시간당 요금 ÷ 60으로 환산했습니다. 모델 로드는 노드당 1회 기록입니다. 건당 비용은 모델이 메모리에 상주할 때의 합성 및 PCM 저장 시간 기준입니다. 8 GiB CPU 후보는 모델 메모리를 고려해 영상만 측정했습니다.</p>
+</section>
+<section class="section">
+  <h2>기존 FFmpeg 단독 시험과의 차이</h2>
+  <p>2026년 12월 15일의 video 시험은 720p testsrc2 150프레임을 fast 프리셋과 4스레드로 인코딩했습니다. 여기서 libx264는 c9g가 c8i보다 빠르고, libx265는 c8i가 앞섭니다. 실제 tire-snow의 CPU 경로는 H.264를 쓰며 3D 그리기, 자막, RGB 전달, AAC 결합까지 포함합니다.</p>
+  <p data-comparison></p>
+  <div data-video></div>
+</section>
+<section class="section">
+  <h2>5회 측정값과 재현 조건</h2>
+  <div data-runs></div>
+  <p>각 행은 같은 EC2 호스트의 반복 측정입니다. 단독·동시 순서를 번갈아 실행하고 ffprobe로 각 결과가 H.264 1,200프레임과 AAC인지 검사했습니다. 5회가 온전히 모인 타입만 중앙값으로 비교합니다.</p>
+  <p>서울 리전 xlarge 4 vCPU · C 8 GiB / M·G 16 GiB · Python 3.12 · ModernGL EGL · LP_NUM_THREADS=1 · AAC 192k. GPU 후보는 24 GiB L4 한 대를 사용합니다. 이 결과는 50초 구간의 지연 시간이며 8분 전체 영상이나 더 큰 인스턴스의 시간은 따로 측정해야 합니다.</p>
+  <p class="caption" data-fixture style="overflow-wrap:anywhere"></p>
+  <p role="status" data-warning></p>
+</section>
+</main>
+<script type="application/json" id="render-data">{
+  "benchmark": "render",
+  "generated": "2026-12-20",
+  "coverage": 8,
+  "fixture": "15e08e26f0072117cce71d210f07dfd8732046a68e56ebd305103c4fb21bb606",
+  "headline": {
+    "field": "seconds",
+    "direction": "min",
+    "label": "50초 영상 렌더",
+    "unit": "초"
+  },
+  "notes": [
+    "단독 작업과 동시 2건의 총시간은 각각 독립 측정한 5회 중앙값입니다."
+  ],
+  "skipped": {},
+  "instances": {
+    "c7g.xlarge": {
+      "seconds": 84.01341700499961,
+      "pair_s": 159.35820002800028,
+      "frame_s": 227.13961654499872,
+      "encode_s": 33.10209701799977,
+      "mux_s": 1.5253070960002333,
+      "size_mib": 22.15900707244873,
+      "hourly": 0.1632,
+      "renderer": "llvmpipe (LLVM 15.0.6, 128 bits)",
+      "encoder": "libx264",
+      "runs": [
+        {
+          "seconds": 84.94679543999973,
+          "pair_s": 158.82302059999984,
+          "frame_s": 227.00394384599986,
+          "encode_s": 33.12863450600025,
+          "mux_s": 1.5253070960002333,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 84.01341700499961,
+          "pair_s": 159.51997983,
+          "frame_s": 227.1564106370006,
+          "encode_s": 33.10029742400002,
+          "mux_s": 1.5279606320000312,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 82.77354766700046,
+          "pair_s": 160.31208356200023,
+          "frame_s": 227.13961654499872,
+          "encode_s": 33.10209701799977,
+          "mux_s": 1.534462832000827,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 84.5981372010001,
+          "pair_s": 159.35820002800028,
+          "frame_s": 227.14784287099974,
+          "encode_s": 33.088758955998856,
+          "mux_s": 1.5238490470001125,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 82.818326781,
+          "pair_s": 159.2051435960002,
+          "frame_s": 227.11619630599944,
+          "encode_s": 33.17014857599952,
+          "mux_s": 1.5225867680001102,
+          "size_mib": 22.15900707244873
+        }
+      ],
+      "engine": "Graviton",
+      "solo_rate": 42.85029853964594,
+      "pair_rate": 45.181233213822146,
+      "solo_usd": 0.0038086082375599828,
+      "pair_usd": 0.0036121192006346734,
+      "gain_pct": 5.439716299804975,
+      "low_s": 82.77354766700046,
+      "high_s": 84.94679543999973,
+      "libx264": 122.82606956233046,
+      "libx265": 17.52425517467774
+    },
+    "c7i.xlarge": {
+      "seconds": 48.285652320999986,
+      "pair_s": 94.63310482600002,
+      "frame_s": 65.36330135999998,
+      "encode_s": 24.62275509799997,
+      "mux_s": 1.1977669010000227,
+      "size_mib": 22.124013900756836,
+      "hourly": 0.2016,
+      "renderer": "llvmpipe (LLVM 15.0.6, 256 bits)",
+      "encoder": "libx264",
+      "runs": [
+        {
+          "seconds": 47.993868279,
+          "pair_s": 94.439581998,
+          "frame_s": 65.13768520799997,
+          "encode_s": 24.541731755000043,
+          "mux_s": 1.1949000860000183,
+          "size_mib": 22.124013900756836
+        },
+        {
+          "seconds": 48.285652320999986,
+          "pair_s": 94.63310482600002,
+          "frame_s": 65.36330135999998,
+          "encode_s": 24.62275509799997,
+          "mux_s": 1.215840051999976,
+          "size_mib": 22.124013900756836
+        },
+        {
+          "seconds": 48.49325533199999,
+          "pair_s": 94.61980300100004,
+          "frame_s": 65.38282710600004,
+          "encode_s": 24.73867287400003,
+          "mux_s": 1.1977669010000227,
+          "size_mib": 22.124013900756836
+        },
+        {
+          "seconds": 48.413476379999906,
+          "pair_s": 95.40271966299997,
+          "frame_s": 65.3011279540001,
+          "encode_s": 24.70047246699994,
+          "mux_s": 1.1886226350000015,
+          "size_mib": 22.124013900756836
+        },
+        {
+          "seconds": 48.24605865900003,
+          "pair_s": 95.02842418599994,
+          "frame_s": 65.68773012799988,
+          "encode_s": 24.554359260999945,
+          "mux_s": 1.2035735110000587,
+          "size_mib": 22.124013900756836
+        }
+      ],
+      "engine": "Intel",
+      "solo_rate": 74.55630869533306,
+      "pair_rate": 76.0833115772593,
+      "solo_usd": 0.0027039965299759995,
+      "pair_usd": 0.002649726935128001,
+      "gain_pct": 2.0481202847182134,
+      "low_s": 47.993868279,
+      "high_s": 48.49325533199999,
+      "libx264": 127.42622927918664,
+      "libx265": 64.58049717772661
+    },
+    "c8g.xlarge": {
+      "seconds": 63.48798609100004,
+      "pair_s": 119.22845193800003,
+      "frame_s": 169.05430798299994,
+      "encode_s": 24.710221426999965,
+      "mux_s": 1.205350070999998,
+      "size_mib": 22.15900707244873,
+      "hourly": 0.17952,
+      "renderer": "llvmpipe (LLVM 15.0.6, 128 bits)",
+      "encoder": "libx264",
+      "runs": [
+        {
+          "seconds": 63.48798609100004,
+          "pair_s": 118.291287791,
+          "frame_s": 168.99582029799996,
+          "encode_s": 24.692622744999994,
+          "mux_s": 1.205350070999998,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 64.02279098200006,
+          "pair_s": 119.45412203499995,
+          "frame_s": 169.03751087,
+          "encode_s": 24.734644069999945,
+          "mux_s": 1.2021734159999369,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 62.832098648000056,
+          "pair_s": 119.26692218800008,
+          "frame_s": 169.05430798299994,
+          "encode_s": 24.710221426999965,
+          "mux_s": 1.2093798969999625,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 63.319363458,
+          "pair_s": 119.22845193800003,
+          "frame_s": 169.05507945700015,
+          "encode_s": 24.67314533800004,
+          "mux_s": 1.2069501969999692,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 64.56959443200003,
+          "pair_s": 119.21767485099986,
+          "frame_s": 169.1110714649999,
+          "encode_s": 24.76777927100011,
+          "mux_s": 1.2052517639999678,
+          "size_mib": 22.15900707244873
+        }
+      ],
+      "engine": "Graviton",
+      "solo_rate": 56.70364145493553,
+      "pair_rate": 60.38827044189143,
+      "solo_usd": 0.003165934239737869,
+      "pair_usd": 0.0029727627349874675,
+      "gain_pct": 6.498046496509757,
+      "low_s": 62.832098648000056,
+      "high_s": 64.56959443200003,
+      "libx264": 148.8414268176225,
+      "libx265": 20.122928431617623
+    },
+    "c8i.xlarge": {
+      "seconds": 37.375783205999994,
+      "pair_s": 72.98894064900003,
+      "frame_s": 52.35892101300003,
+      "encode_s": 19.045138971000014,
+      "mux_s": 1.0091674990000001,
+      "size_mib": 22.124013900756836,
+      "hourly": 0.21168,
+      "renderer": "llvmpipe (LLVM 15.0.6, 256 bits)",
+      "encoder": "libx264",
+      "runs": [
+        {
+          "seconds": 37.375783205999994,
+          "pair_s": 73.22828242499997,
+          "frame_s": 52.35892101300003,
+          "encode_s": 19.045138971000014,
+          "mux_s": 1.0021723049999878,
+          "size_mib": 22.124013900756836
+        },
+        {
+          "seconds": 36.94864045400004,
+          "pair_s": 72.90123737800002,
+          "frame_s": 52.52831933699997,
+          "encode_s": 19.110808184000064,
+          "mux_s": 1.013037807000046,
+          "size_mib": 22.124013900756836
+        },
+        {
+          "seconds": 37.7572961059999,
+          "pair_s": 72.91915273299992,
+          "frame_s": 52.33069102999991,
+          "encode_s": 19.09789783299999,
+          "mux_s": 1.0114646189999803,
+          "size_mib": 22.124013900756836
+        },
+        {
+          "seconds": 37.020421509000016,
+          "pair_s": 72.98894064900003,
+          "frame_s": 52.116248978000044,
+          "encode_s": 18.952718344000004,
+          "mux_s": 1.0063150270000278,
+          "size_mib": 22.124013900756836
+        },
+        {
+          "seconds": 37.84163385299996,
+          "pair_s": 73.46052828699999,
+          "frame_s": 52.44077810899978,
+          "encode_s": 18.89893771600009,
+          "mux_s": 1.0091674990000001,
+          "size_mib": 22.124013900756836
+        }
+      ],
+      "engine": "Intel",
+      "solo_rate": 96.31905183520237,
+      "pair_rate": 98.64508151480675,
+      "solo_usd": 0.0021976960525127995,
+      "pair_usd": 0.002145874855080601,
+      "gain_pct": 2.414921695433736,
+      "low_s": 36.94864045400004,
+      "high_s": 37.84163385299996,
+      "libx264": 146.50718634108478,
+      "libx265": 73.20007168863663
+    },
+    "m8i.xlarge": {
+      "seconds": 36.524451671000065,
+      "pair_s": 72.05306081399999,
+      "frame_s": 50.13297881699992,
+      "encode_s": 18.152162770000075,
+      "mux_s": 0.9983365779999929,
+      "size_mib": 22.124013900756836,
+      "tts_seconds": 29.910502254999983,
+      "tts_audio_s": 5.52,
+      "tts_rtf": 5.4185692490942,
+      "tts_load_s": 2.7947916759999316,
+      "hourly": 0.26018,
+      "renderer": "llvmpipe (LLVM 15.0.6, 256 bits)",
+      "encoder": "libx264",
+      "runs": [
+        {
+          "seconds": 36.33190542700001,
+          "pair_s": 71.86789996799999,
+          "frame_s": 50.071791181999984,
+          "encode_s": 18.189008454999993,
+          "mux_s": 0.9983365779999929,
+          "size_mib": 22.124013900756836,
+          "tts_seconds": 29.910502254999983,
+          "tts_audio_s": 5.52,
+          "tts_rtf": 5.4185692490942,
+          "tts_load_s": 2.7947916759999316
+        },
+        {
+          "seconds": 36.71402266199999,
+          "pair_s": 71.94625819700002,
+          "frame_s": 50.13297881699992,
+          "encode_s": 18.152162770000075,
+          "mux_s": 0.9933233369999925,
+          "size_mib": 22.124013900756836,
+          "tts_seconds": 29.86134726499995,
+          "tts_audio_s": 5.52,
+          "tts_rtf": 5.40966435960144,
+          "tts_load_s": 2.7947916759999316
+        },
+        {
+          "seconds": 36.87769523099996,
+          "pair_s": 72.05306081399999,
+          "frame_s": 50.259014487,
+          "encode_s": 18.187204544999986,
+          "mux_s": 0.9999695660000043,
+          "size_mib": 22.124013900756836,
+          "tts_seconds": 30.04921233699997,
+          "tts_audio_s": 5.52,
+          "tts_rtf": 5.443697887137676,
+          "tts_load_s": 2.7947916759999316
+        },
+        {
+          "seconds": 36.524451671000065,
+          "pair_s": 72.17711783900006,
+          "frame_s": 50.17941704900022,
+          "encode_s": 17.971130904000006,
+          "mux_s": 1.0027491019999388,
+          "size_mib": 22.124013900756836,
+          "tts_seconds": 30.021629319999874,
+          "tts_audio_s": 5.52,
+          "tts_rtf": 5.438700963768094,
+          "tts_load_s": 2.7947916759999316
+        },
+        {
+          "seconds": 36.23733487200002,
+          "pair_s": 72.476224914,
+          "frame_s": 49.88462829800005,
+          "encode_s": 18.14181840899994,
+          "mux_s": 0.9976058600000215,
+          "size_mib": 22.124013900756836,
+          "tts_seconds": 29.821525504999954,
+          "tts_audio_s": 5.52,
+          "tts_rtf": 5.40245027264492,
+          "tts_load_s": 2.7947916759999316
+        }
+      ],
+      "engine": "Intel",
+      "solo_rate": 98.56410802351218,
+      "pair_rate": 99.92635869538289,
+      "solo_usd": 0.002639703287711333,
+      "pair_usd": 0.0026037174114703497,
+      "gain_pct": 1.3820960785702718,
+      "low_s": 36.23733487200002,
+      "high_s": 36.87769523099996,
+      "tts_usd": 0.002161698465751638,
+      "tts_minute_usd": 0.023496722453822155,
+      "libx264": 143.81638485829026,
+      "libx265": 72.25567505296512
+    },
+    "c9g.xlarge": {
+      "seconds": 46.29296735999992,
+      "pair_s": 88.855678496,
+      "frame_s": 126.06945818299994,
+      "encode_s": 19.359690813999805,
+      "mux_s": 0.9250972179999621,
+      "size_mib": 22.15900707244873,
+      "hourly": 0.19568,
+      "renderer": "llvmpipe (LLVM 15.0.6, 128 bits)",
+      "encoder": "libx264",
+      "runs": [
+        {
+          "seconds": 46.350756803999985,
+          "pair_s": 88.855678496,
+          "frame_s": 126.077648092,
+          "encode_s": 19.358647419000008,
+          "mux_s": 0.9250972179999621,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 45.88014866600008,
+          "pair_s": 88.768374789,
+          "frame_s": 126.04677339999995,
+          "encode_s": 19.34342148299993,
+          "mux_s": 0.9223761980000518,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 46.21849016400006,
+          "pair_s": 89.71107418400004,
+          "frame_s": 126.06496649899998,
+          "encode_s": 19.370043067999973,
+          "mux_s": 0.9257129100000157,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 46.29296735999992,
+          "pair_s": 89.16612744899999,
+          "frame_s": 126.06945818299994,
+          "encode_s": 19.445506588000057,
+          "mux_s": 0.9222929659999863,
+          "size_mib": 22.15900707244873
+        },
+        {
+          "seconds": 47.486082976000034,
+          "pair_s": 88.40032646000009,
+          "frame_s": 126.10550006400013,
+          "encode_s": 19.359690813999805,
+          "mux_s": 0.9255787619999865,
+          "size_mib": 22.15900707244873
+        }
+      ],
+      "engine": "Graviton",
+      "solo_rate": 77.76559173674033,
+      "pair_rate": 81.03027428150382,
+      "solo_usd": 0.0025162799591679956,
+      "pair_usd": 0.0024148998844579555,
+      "gain_pct": 4.198106735708262,
+      "low_s": 45.88014866600008,
+      "high_s": 47.486082976000034,
+      "libx264": 207.04058657570764,
+      "libx265": 27.938818295725707
+    },
+    "m9g.xlarge": {
+      "seconds": 47.24055170400004,
+      "pair_s": 89.04186561100005,
+      "frame_s": 126.16088377599996,
+      "encode_s": 19.454072724,
+      "mux_s": 0.9262939170000664,
+      "size_mib": 22.15900707244873,
+      "tts_seconds": 90.74975695700005,
+      "tts_audio_s": 5.52,
+      "tts_rtf": 16.440173361775372,
+      "tts_load_s": 2.3889243679998344,
+      "hourly": 0.24056,
+      "renderer": "llvmpipe (LLVM 15.0.6, 128 bits)",
+      "encoder": "libx264",
+      "runs": [
+        {
+          "seconds": 47.46879862200001,
+          "pair_s": 89.04186561100005,
+          "frame_s": 126.16088377599996,
+          "encode_s": 19.454072724,
+          "mux_s": 0.9243767050000429,
+          "size_mib": 22.15900707244873,
+          "tts_seconds": 90.92350903300007,
+          "tts_audio_s": 5.52,
+          "tts_rtf": 16.471650187137694,
+          "tts_load_s": 2.3889243679998344
+        },
+        {
+          "seconds": 46.989293695000015,
+          "pair_s": 88.77714907699999,
+          "frame_s": 126.09670295799998,
+          "encode_s": 19.42736511700008,
+          "mux_s": 0.9325763599999846,
+          "size_mib": 22.15900707244873,
+          "tts_seconds": 94.2945087930002,
+          "tts_audio_s": 5.52,
+          "tts_rtf": 17.08233854945656,
+          "tts_load_s": 2.3889243679998344
+        },
+        {
+          "seconds": 47.24055170400004,
+          "pair_s": 89.94802692899998,
+          "frame_s": 126.20376806499996,
+          "encode_s": 19.502561615000218,
+          "mux_s": 0.9260789920000434,
+          "size_mib": 22.15900707244873,
+          "tts_seconds": 90.74975695700005,
+          "tts_audio_s": 5.52,
+          "tts_rtf": 16.440173361775372,
+          "tts_load_s": 2.3889243679998344
+        },
+        {
+          "seconds": 47.591901059000065,
+          "pair_s": 89.02033161200006,
+          "frame_s": 126.13215225899978,
+          "encode_s": 19.501890193000122,
+          "mux_s": 0.9279679220001071,
+          "size_mib": 22.15900707244873,
+          "tts_seconds": 90.49041530799991,
+          "tts_audio_s": 5.52,
+          "tts_rtf": 16.393191178985493,
+          "tts_load_s": 2.3889243679998344
+        },
+        {
+          "seconds": 45.96273399699999,
+          "pair_s": 89.64092843200001,
+          "frame_s": 126.25251555799991,
+          "encode_s": 19.429480698999896,
+          "mux_s": 0.9262939170000664,
+          "size_mib": 22.15900707244873,
+          "tts_seconds": 90.22410271199988,
+          "tts_audio_s": 5.52,
+          "tts_rtf": 16.34494614347824,
+          "tts_load_s": 2.3889243679998344
+        }
+      ],
+      "engine": "Graviton",
+      "solo_rate": 76.20571458514897,
+      "pair_rate": 80.86083945562038,
+      "solo_usd": 0.0031567186438650695,
+      "pair_usd": 0.002974987665469746,
+      "gain_pct": 6.108629642557806,
+      "low_s": 45.96273399699999,
+      "high_s": 47.591901059000065,
+      "tts_usd": 0.006064100425993314,
+      "tts_minute_usd": 0.06591413506514472,
+      "libx264": 206.69240149663068,
+      "libx265": 27.893953091193303
+    },
+    "g6.xlarge": {
+      "seconds": 9.859840163000001,
+      "pair_s": 17.790546374,
+      "frame_s": 7.532076441000044,
+      "encode_s": 14.781542688000002,
+      "mux_s": 1.2360545459999912,
+      "size_mib": 39.656118392944336,
+      "tts_seconds": 6.137080222000009,
+      "tts_audio_s": 3.76,
+      "tts_rtf": 1.6322021867021301,
+      "tts_load_s": 1.8576218539999445,
+      "hourly": 0.9896,
+      "renderer": "NVIDIA L4/PCIe/SSE2",
+      "encoder": "h264_nvenc",
+      "runs": [
+        {
+          "seconds": 9.933590870999993,
+          "pair_s": 17.790546374,
+          "frame_s": 7.436363200000031,
+          "encode_s": 14.873703307000028,
+          "mux_s": 1.2331780780000088,
+          "size_mib": 39.656118392944336,
+          "tts_seconds": 6.115628481000044,
+          "tts_audio_s": 3.76,
+          "tts_rtf": 1.626496936436182,
+          "tts_load_s": 1.8576218539999445
+        },
+        {
+          "seconds": 9.735920908999987,
+          "pair_s": 17.70795330499999,
+          "frame_s": 7.532076441000044,
+          "encode_s": 14.764050640999955,
+          "mux_s": 1.2194790169999976,
+          "size_mib": 39.656118392944336,
+          "tts_seconds": 6.146409170999959,
+          "tts_audio_s": 3.76,
+          "tts_rtf": 1.6346832901595638,
+          "tts_load_s": 1.8576218539999445
+        },
+        {
+          "seconds": 9.752240298000004,
+          "pair_s": 17.80198386500001,
+          "frame_s": 7.546385442000002,
+          "encode_s": 14.781542688000002,
+          "mux_s": 1.261186992000006,
+          "size_mib": 39.656118392944336,
+          "tts_seconds": 6.137080222000009,
+          "tts_audio_s": 3.76,
+          "tts_rtf": 1.6322021867021301,
+          "tts_load_s": 1.8576218539999445
+        },
+        {
+          "seconds": 9.942030676000002,
+          "pair_s": 18.119348599000034,
+          "frame_s": 7.475427704000083,
+          "encode_s": 14.665981631999955,
+          "mux_s": 1.2360545459999912,
+          "size_mib": 39.656118392944336,
+          "tts_seconds": 6.065897532999998,
+          "tts_audio_s": 3.76,
+          "tts_rtf": 1.6132706204787228,
+          "tts_load_s": 1.8576218539999445
+        },
+        {
+          "seconds": 9.859840163000001,
+          "pair_s": 17.748570411999992,
+          "frame_s": 7.558321449999994,
+          "encode_s": 14.819793382000057,
+          "mux_s": 1.248134131000029,
+          "size_mib": 39.656118392944336,
+          "tts_seconds": 6.146649459999935,
+          "tts_audio_s": 3.76,
+          "tts_rtf": 1.6347471968084935,
+          "tts_load_s": 1.8576218539999445
+        }
+      ],
+      "engine": "NVIDIA L4",
+      "solo_rate": 365.11748065748026,
+      "pair_rate": 404.7093241904274,
+      "solo_usd": 0.0027103605070291116,
+      "pair_usd": 0.002445211762737556,
+      "gain_pct": 10.843590249815671,
+      "low_s": 9.735920908999987,
+      "high_s": 9.942030676000002,
+      "tts_usd": 0.001687015163247558,
+      "tts_minute_usd": 0.0269204547326738
+    }
+  }
+}</script>
+<script>
+// The standalone report embeds this same renderer with the same JSON as the SPA.
+function render(root, { rows, envelope }) {
+  const slot = name => root.querySelector(`[data-${name}]`);
+  const number = (n, digits = 2) => n == null ? '—' : n.toLocaleString('ko-KR', {
+    minimumFractionDigits: digits, maximumFractionDigits: digits
+  });
+  const metrics = {
+    seconds: ['단독 완료 시간 (초)', 'min'], pair_s: ['동시 2건 완료 시간 (초)', 'min'],
+    solo_rate: ['단독 처리량 (건/시간)', 'max'], pair_rate: ['동시 처리량 (건/시간)', 'max'],
+    solo_usd: ['단독 건당 비용 (USD)', 'min'], pair_usd: ['동시 건당 비용 (USD)', 'min'],
+    frame_s: ['직렬 프레임 생성 (초)', 'min'], encode_s: ['직렬 인코딩 (초)', 'min'],
+    mux_s: ['단독 결합 (초)', 'min'], size_mib: ['영상 크기 (MiB)', 'min'],
+    tts_seconds: ['음성 합성 (초)', 'min'], tts_rtf: ['음성 실시간 배율 (RTF)', 'min'],
+    libx264: ['기존 x264 (fps)', 'max'], libx265: ['기존 x265 (fps)', 'max'],
+  };
+  const colors = { Graviton: '#10b981', Intel: '#3b82f6', 'NVIDIA L4': '#8853bd' };
+  const charts = [];
+  const sorted = (items, key) => items.filter(r => r[key] != null)
+    .sort((a, b) => (a[key] - b[key]) * (metrics[key][1] === 'min' ? 1 : -1));
+
+  function table(name, headers, data) {
+    const element = document.createElement('table');
+    element.className = 'report-table';
+    const head = element.createTHead().insertRow();
+    for (const label of headers) {
+      const cell = document.createElement('th');
+      cell.textContent = label;
+      head.appendChild(cell);
+    }
+    const body = element.createTBody();
+    for (const values of data) {
+      const tr = body.insertRow();
+      values.forEach(value => { tr.insertCell().textContent = value; });
+    }
+    const wrapper = document.createElement('div');
+    wrapper.className = 'table-scroll';
+    wrapper.tabIndex = 0;
+    wrapper.appendChild(element);
+    slot(name).replaceChildren(wrapper);
+  }
+
+  slot('summary').textContent = `서울 · ${rows.length}개 인스턴스 · 각 5회 중앙값 · ${envelope.generated}`;
+  slot('fixture').textContent = '입력 SHA-256 ' + (envelope.fixture || '—');
+  const skipped = Object.keys(envelope.skipped);
+  if (skipped.length) slot('warning').textContent = '측정 미완료 · ' + skipped.join(', ');
+  if (!rows.length) return { destroy() {} };
+
+  const cpu = rows.filter(r => r.encoder === 'libx264');
+  const fastest = sorted(rows, 'seconds')[0];
+  const cheap = sorted(rows, 'solo_usd')[0];
+  const bestCpu = sorted(cpu, 'seconds')[0];
+  const picks = [['단독 최단 시간', fastest, number(fastest.seconds) + '초'],
+    ['단독 최저 비용', cheap, '$' + number(cheap.solo_usd, 6)]];
+  if (bestCpu) picks.push(['CPU 최단 시간', bestCpu, number(bestCpu.seconds) + '초']);
+  for (const [title, row, detail] of picks) {
+    const card = document.createElement('div');
+    card.className = 'summary-card';
+    card.innerHTML = '<h3></h3><div class="value"></div><div class="detail"></div>';
+    card.querySelector('h3').textContent = title;
+    card.querySelector('.value').textContent = row.name;
+    card.querySelector('.detail').textContent = detail;
+    slot('picks').appendChild(card);
+  }
+  const bestBatch = sorted(rows, 'pair_usd')[0];
+  slot('insight').textContent = `단독 작업은 ${fastest.name}에서 가장 빨리 끝납니다. 두 건씩 처리할 때는 ${bestBatch.name}의 건당 비용이 $${number(bestBatch.pair_usd, 6)}로 가장 낮습니다. ` +
+    (bestCpu ? `기존 libx264 설정을 유지하면 ${bestCpu.engine} ${bestCpu.name}가 가장 빠릅니다.` : '');
+
+  const voiceRanking = sorted(cpu, 'tts_rtf');
+  if (voiceRanking.length >= 2) {
+    const voiceCpu = voiceRanking[0];
+    slot('voice-pick').textContent = `음성 합성까지 CPU 한 대에서 처리한다면 16 GiB ${voiceCpu.name}를 권합니다. ` +
+      `측정한 CPU 가운데 음성 1초당 합성 시간이 ${number(voiceCpu.tts_rtf)}초로 가장 짧았습니다.`;
+  }
+  const intel = rows.find(r => r.name === 'c8i.xlarge');
+  const arm = rows.find(r => r.name === 'c9g.xlarge');
+  const gpu = rows.find(r => r.name === 'g6.xlarge');
+  if (gpu && intel) {
+    slot('gpu').textContent = `L4는 c8i 대비 단독 처리량이 ${number(intel.seconds / gpu.seconds)}배이고 ` +
+      `건당 비용은 ${number(gpu.solo_usd / intel.solo_usd)}배, 파일 크기는 ${number(gpu.size_mib / intel.size_mib)}배입니다. ` +
+      '기존 CPU 렌더러를 GPU로 옮길 때는 NVIDIA EGL과 NVENC를 모두 활성화해야 같은 경로가 됩니다.';
+  }
+  if (intel && arm) {
+    const ratio = arm.frame_s / intel.frame_s;
+    slot('comparison').textContent = `이번 직렬 진단에서 c9g의 프레임 생성 시간은 c8i의 ${number(ratio)}배였습니다. ` +
+      `반면 인코딩은 각각 ${number(arm.encode_s)}초와 ${number(intel.encode_s)}초였습니다. ` +
+      '최종 인스턴스 선택에는 자막 합성과 프레임 읽기, 인코딩을 동시에 수행한 단독·동시 실측을 사용했습니다.';
+  }
+  const ordered = sorted(rows, 'seconds');
+  table('stages', ['타입', 'EGL', '인코더', '프레임 초', '인코딩 초', '결합 초', 'MiB'],
+    ordered.map(r => [r.name, r.renderer, r.encoder, number(r.frame_s), number(r.encode_s), number(r.mux_s), number(r.size_mib)]));
+  table('speech', ['타입', '모델 로드 초', '합성 초', '음성 길이 초', 'RTF', '문장당 USD', '음성 1분당 USD'],
+    sorted(rows, 'tts_seconds').map(r => [r.name, number(r.tts_load_s), number(r.tts_seconds),
+      number(r.tts_audio_s), number(r.tts_rtf), number(r.tts_usd, 6), number(r.tts_minute_usd, 6)]));
+  table('video', ['타입', '기존 x264 fps', '기존 x265 fps', '이번 직렬 인코딩 fps', '이번 영상 1건 초'],
+    sorted(cpu, 'libx264').map(r => [r.name, number(r.libx264), number(r.libx265), number(1200 / r.encode_s), number(r.seconds)]));
+  table('runs', ['타입', '1회 초', '2회 초', '3회 초', '4회 초', '5회 초', '단독 중앙값 초'],
+    ordered.map(r => [r.name, ...r.runs.map(run => number(run.seconds)), number(r.seconds)]));
+  for (const name of new Set(rows.map(r => r.engine))) slot('filter').add(new Option(name, name));
+  for (const [key, [label]] of Object.entries(metrics)) slot('metric').add(new Option(label, key));
+
+  function draw(canvas, items, datasets, stacked = false) {
+    const previous = charts.findIndex(c => c.canvas === canvas);
+    if (previous >= 0) charts.splice(previous, 1)[0].destroy();
+    try {
+      charts.push(new Chart(canvas, {
+        type: 'bar',
+        data: { labels: items.map(r => r.name), datasets },
+        options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: stacked } },
+          scales: { x: { beginAtZero: true, stacked }, y: { stacked } } }
+      }));
+    } catch (error) {
+      canvas.parentElement.hidden = true;
+      slot('warning').textContent = '차트를 불러올 수 없습니다. 아래 표에서 비교할 수 있습니다.';
+    }
+  }
+
+  function update() {
+    const key = slot('metric').value;
+    const filter = slot('filter').value;
+    const selected = sorted(rows.filter(r => !filter || r.engine === filter), key);
+    const columns = [
+      [key, metrics[key][0]], ['hourly', '시간당 USD'], ['seconds', '단독 초'], ['pair_s', '2건 초'],
+      ['solo_rate', '단독 건/h'], ['pair_rate', '동시 건/h'], ['gain_pct', '처리량 증감 (%)'],
+      ['solo_usd', '단독 USD/건'], ['pair_usd', '동시 USD/건']
+    ].filter(([field], index) => !index || field !== key);
+    const digits = { hourly: 5, solo_usd: 6, pair_usd: 6, gain_pct: 1 };
+    table('ranking', ['타입', ...columns.map(([, label]) => label)], selected.map(r => [
+      r.name, ...columns.map(([field]) => number(r[field], digits[field]))
+    ]));
+    slot('empty').hidden = selected.length > 0;
+    draw(slot('chart'), selected, [{ label: metrics[key][0], data: selected.map(r => r[key]),
+      backgroundColor: selected.map(r => colors[r.engine]) }]);
+  }
+  update();
+  draw(slot('stage'), ordered, [
+    { label: '프레임 생성 (초)', data: ordered.map(r => r.frame_s), backgroundColor: '#3274bf' },
+    { label: '인코딩 (초)', data: ordered.map(r => r.encode_s), backgroundColor: '#13a48b' },
+  ], true);
+  const controls = [slot('metric'), slot('filter')];
+  controls.forEach(input => input.addEventListener('change', update));
+  return { destroy() {
+    controls.forEach(input => input.removeEventListener('change', update));
+    charts.forEach(chart => chart.destroy());
+  } };
+}
+
+const envelope = JSON.parse(document.getElementById('render-data').textContent);
+const rows = Object.entries(envelope.instances).map(([name, row]) => ({name, ...row}));
+render(document.querySelector('main'), {rows, envelope});
+</script>
+</body></html>

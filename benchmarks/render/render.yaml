@@ -1,0 +1,58 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: render-INSTANCE_SAFE-BATCH_ID
+  namespace: benchmark
+  labels: {benchmark: render, instance-type: INSTANCE_TYPE, render-batch: BATCH_ID}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 1800
+  activeDeadlineSeconds: 5700
+  template:
+    metadata:
+      labels: {benchmark: render, instance-type: INSTANCE_TYPE, render-batch: BATCH_ID}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector:
+        karpenter.sh/nodepool: NODE_POOL
+        node.kubernetes.io/instance-type: INSTANCE_TYPE
+        kubernetes.io/arch: ARCH
+      tolerations:
+        - {key: TAINT_KEY, value: "true", effect: NoSchedule}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - {key: benchmark, operator: Exists}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: render
+          image: public.ecr.aws/docker/library/python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+          resources: RESOURCE_SPEC
+          env:
+            - {name: TARGET, value: INSTANCE_TYPE}
+            - {name: NVIDIA_DRIVER_CAPABILITIES, value: "compute,utility,graphics,video"}
+            - {name: LP_NUM_THREADS, value: "1"}
+            - {name: MESA_SHADER_CACHE_DISABLE, value: "true"}
+            - {name: OPENBLAS_NUM_THREADS, value: "1"}
+            - {name: OMP_NUM_THREADS, value: "1"}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - {name: PYTHONUNBUFFERED, value: "1"}
+            - {name: HF_HUB_DISABLE_TELEMETRY, value: "1"}
+          workingDir: /work
+          command: ["/bin/bash","-ec"]
+          args:
+            - |
+              for i in {1..300}; do
+                if test -f .ready; then exec bash start.sh; fi
+                sleep 2
+              done
+              echo FAILED:assets
+              exit 1
+          volumeMounts:
+            - {name: work, mountPath: /work}
+      volumes:
+        - name: work
+          emptyDir: {}
